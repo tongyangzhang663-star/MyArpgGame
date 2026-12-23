@@ -1,0 +1,30 @@
+# Line endings: auto-detect text files and normalize to LF in the repository.
+* text=auto
+
+# Scripts
+*.sh text eol=lf
+*.bash text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Unreal assets and other binary files
+*.uasset binary
+*.umap binary
+*.upk binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.bmp binary
+*.tga binary
+*.dds binary
+*.exr binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.zip binary
+*.7z binary
