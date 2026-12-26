@@ -2,12 +2,18 @@
 #include "TrainPlayerController.h"
 #include "TrainBaseHero.h"
 #include "TrainBaseEnemy.h"
+#include "TrainAICompanion.h"
+#include "TrainShadowProxy.h"
 #include "TrainGameState.h"
+#include "TrainPlayerState.h"
 #include "TrainAttributeSet.h"
-#include "TrainCombatConfig.h"
+#include "TrainSession.h"
+#include "TrainProfile.h"
+#include "Engine/GameInstance.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Fonts/CompositeFont.h"
+#include "Misc/Paths.h"
 #include "Engine/World.h"
 
 namespace
@@ -48,8 +54,9 @@ FSlateFontInfo STrainHUDWidget::GetFont(int32 Size) const
 	{
 		TSharedRef<const FCompositeFont> Base = FCoreStyle::GetDefaultFont();
 		Composite = MakeShared<FCompositeFont>(*Base);
-		// 引擎自带 DroidSansFallback 支持中文
-		Composite->FallbackTypeface.Typeface.AppendFont(TEXT("Regular"), TEXT("DroidSansFallback.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+		// 引擎自带 DroidSansFallback 支持中文；必须给出存在的完整路径，否则运行时读不到裸文件名
+		const FString FallbackPath = FPaths::ConvertRelativePathToFull(FPaths::EngineContentDir() / TEXT("Slate/Fonts/DroidSansFallback.ttf"));
+		Composite->FallbackTypeface.Typeface.AppendFont(TEXT("Regular"), FallbackPath, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
 	}
 	return FSlateFontInfo(Composite, (float)Size, TEXT("Regular"));
 }
@@ -112,15 +119,61 @@ int32 STrainHUDWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	// ---------------- 构建 / FPS（左上） ----------------
 	{
 		const int32 Fps = FMath::RoundToInt(1.f / FMath::Max(World->GetDeltaSeconds(), 0.0001f));
+		const bool bInDungeonMap = World->GetMapName().Contains(TEXT("L_CombatDungeon"));
 		Box(Layer, 16.f, 14.f, 330.f, 44.f, PanelBg);
-		Text(Layer + 1, 26.f, 19.f, TEXT("构建 demo-s1b · L_CombatGym"), 14, TextWhite);
+		Text(Layer + 1, 26.f, 19.f, FString::Printf(TEXT("构建 demo-s5 · %s"), bInDungeonMap ? TEXT("L_CombatDungeon") : TEXT("L_CombatGym")), 14, TextWhite);
 		Text(Layer + 1, 26.f, 38.f, FString::Printf(TEXT("FPS %d · 帧时间 %.1f ms · 每客户端一份 HUD"), Fps, World->GetDeltaSeconds() * 1000.f), 10, TextDim);
 		Layer += 2;
 	}
 
 	// ---------------- A 目标（顶部居中） ----------------
-	// 只显示本机英雄当前锁定的目标；没有目标时整块隐藏。
-	if (Hero && Target && Target->IsAlive() && GameState)
+	// S4：副本世界显示 Boss 生命/韧性/虚弱/计时/波次/复活次数与预警；大世界沿用锁定目标。
+	if (GameState && GameState->IsInDungeon())
+	{
+		const int32 Wave = GameState->GetDungeonWave();
+		const float TimeLeft = FMath::Max(0.f, GameState->GetDungeonTimeRemaining());
+		const FString TimeStr = FString::Printf(TEXT("%02d:%02d"), FMath::FloorToInt(TimeLeft / 60.f), FMath::FloorToInt(FMath::Fmod(TimeLeft, 60.f)));
+		if (GameState->IsBossActive() && GameState->GetBossMaxHealth() > 0.f)
+		{
+			const float BHealth = GameState->GetBossHealth();
+			const float BMax = FMath::Max(1.f, GameState->GetBossMaxHealth());
+			const float BTough = GameState->GetBossToughness();
+			const float BMaxTough = FMath::Max(1.f, GameState->GetBossMaxToughness());
+			const float HpRatio = FMath::Clamp(BHealth / BMax, 0.f, 1.f);
+			const float ToughRatio = FMath::Clamp(BTough / BMaxTough, 0.f, 1.f);
+			Box(Layer, 570.f, 14.f, 460.f, 94.f, PanelBg);
+			Text(Layer + 1, 584.f, 18.f, FString::Printf(TEXT("目标 · 第 %d/3 波 · %s"), Wave, *GameState->GetBossId()), 14, Accent);
+			TextRight(Layer + 1, 1016.f, 20.f, TEXT("服务器权威 · 各客户端一致"), 9, TextDim);
+			Box(Layer + 1, 584.f, 40.f, 432.f, 16.f, BarBg);
+			if (HpRatio > 0.f)
+			{
+				Box(Layer + 2, 584.f, 40.f, 432.f * HpRatio, 16.f, Red);
+			}
+			TextRight(Layer + 3, 1010.f, 41.f, FString::Printf(TEXT("%d / %d"), FMath::RoundToInt(BHealth), FMath::RoundToInt(BMax)), 10, TextWhite);
+			Box(Layer + 1, 584.f, 60.f, 432.f, 10.f, BarBg);
+			if (ToughRatio > 0.f)
+			{
+				Box(Layer + 2, 584.f, 60.f, 432.f * ToughRatio, 10.f, Amber);
+			}
+			TextRight(Layer + 3, 1010.f, 57.f, FString::Printf(TEXT("韧性 %d / %d"), FMath::RoundToInt(BTough), FMath::RoundToInt(BMaxTough)), 9, TextWhite);
+			FString Sub = FString::Printf(TEXT("Boss %s · 副本剩余 %s · 波次 %d/3 · 队伍复活 %d/%d"), *GameState->GetBossDisplayName(), *TimeStr, Wave, GameState->GetDungeonRevivesRemaining(), GameState->GetDungeonRevivesMax());
+			if (GameState->GetBossWeakRemaining() > 0.f)
+			{
+				Sub += FString::Printf(TEXT(" · 虚弱 %.1fs"), GameState->GetBossWeakRemaining());
+			}
+			Text(Layer + 3, 584.f, 78.f, Sub, 10, GameState->GetBossWeakRemaining() > 0.f ? Cyan : TextDim);
+			Layer += 4;
+		}
+		else
+		{
+			Box(Layer, 570.f, 14.f, 460.f, 64.f, PanelBg);
+			Text(Layer + 1, 584.f, 18.f, FString::Printf(TEXT("副本 · 第 %d/3 波%s"), Wave, GameState->IsDungeonCleared() ? TEXT(" · 已通关") : TEXT("")), 14, Accent);
+			TextRight(Layer + 1, 1016.f, 20.f, TEXT("服务器权威 · 各客户端一致"), 9, TextDim);
+			Text(Layer + 2, 584.f, 44.f, FString::Printf(TEXT("副本剩余 %s · 剩余敌人 %d · 队伍复活 %d/%d"), *TimeStr, GameState->GetDungeonWaveEnemiesRemaining(), GameState->GetDungeonRevivesRemaining(), GameState->GetDungeonRevivesMax()), 10, TextWhite);
+			Layer += 3;
+		}
+	}
+	else if (Hero && Target && Target->IsAlive() && GameState)
 	{
 		const float Health = Target->GetHealthValue();
 		const float MaxHealth = FMath::Max(1.f, Target->GetMaxHealthValue());
@@ -173,7 +226,7 @@ int32 STrainHUDWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		{
 			Box(Layer + 2, 514.f, 834.f, 572.f * StaminaRatio, 16.f, Amber);
 		}
-		Text(Layer + 3, 514.f, 856.f, FString::Printf(TEXT("耐力 %d / %d · 闪避消耗 %d"), FMath::RoundToInt(Stamina), FMath::RoundToInt(MaxStamina), FMath::RoundToInt(TrainCombatConfig::DodgeStaminaCost)), 10, TextDim);
+		Text(Layer + 3, 514.f, 856.f, FString::Printf(TEXT("耐力 %d / %d · 闪避消耗 %d"), FMath::RoundToInt(Stamina), FMath::RoundToInt(MaxStamina), FMath::RoundToInt(Hero->GetDodgeStaminaCost())), 10, TextDim);
 		if (!Hero->IsAlive())
 		{
 			TextRight(Layer + 3, 1086.f, 856.f, TEXT("阵亡 · 即将重置"), 10, Red);
@@ -203,7 +256,7 @@ int32 STrainHUDWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 			const float X = Xs[0];
 			Box(Layer + 1, X, SlotY, SlotW, SlotH, BarBg);
 			Text(Layer + 2, X + 8.f, SlotY + 5.f, TEXT("LMB"), 10, bDodgeAttack ? Accent : TextDim);
-			Text(Layer + 2, X + 8.f, SlotY + 20.f, FString::Printf(TEXT("%d"), FMath::RoundToInt(bDodgeAttack ? TrainCombatConfig::EnhancedAttackDamage : TrainCombatConfig::BasicAttackDamage)), 17, bDodgeAttack ? Accent : TextWhite);
+			Text(Layer + 2, X + 8.f, SlotY + 20.f, FString::Printf(TEXT("%d"), FMath::RoundToInt(bDodgeAttack ? Hero->GetDodgeAttackDamage() : Hero->GetBasicAttackDamage())), 17, bDodgeAttack ? Accent : TextWhite);
 			Text(Layer + 2, X + 8.f, SlotY + 46.f, bDodgeAttack ? TEXT("闪避攻击") : TEXT("普攻"), 10, bDodgeAttack ? Accent : TextDim);
 		}
 		// Q
@@ -219,16 +272,17 @@ int32 STrainHUDWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 			else
 			{
 				Text(Layer + 2, X + 8.f, SlotY + 20.f, TEXT("就绪"), 14, TextWhite);
-				Text(Layer + 2, X + 8.f, SlotY + 46.f, TEXT("技能一 · 250"), 10, TextDim);
+				Text(Layer + 2, X + 8.f, SlotY + 46.f, FString::Printf(TEXT("技能一 · %d"), FMath::RoundToInt(Hero->GetQSkillDamage())), 10, TextDim);
 			}
 		}
 		// Shift
 		{
 			const float X = Xs[2];
-			const bool bEnough = Stamina >= TrainCombatConfig::DodgeStaminaCost;
+			const float DodgeCost = Hero->GetDodgeStaminaCost();
+			const bool bEnough = Stamina >= DodgeCost;
 			Box(Layer + 1, X, SlotY, SlotW, SlotH, bEnough ? BarBg : FLinearColor(0.10f, 0.11f, 0.13f, 0.9f));
 			Text(Layer + 2, X + 8.f, SlotY + 5.f, TEXT("Shift"), 10, bEnough ? TextDim : FLinearColor(0.42f, 0.44f, 0.48f));
-			Text(Layer + 2, X + 8.f, SlotY + 20.f, FString::Printf(TEXT("%d"), FMath::RoundToInt(TrainCombatConfig::DodgeStaminaCost)), 17, bEnough ? Accent : FLinearColor(0.42f, 0.44f, 0.48f));
+			Text(Layer + 2, X + 8.f, SlotY + 20.f, FString::Printf(TEXT("%d"), FMath::RoundToInt(DodgeCost)), 17, bEnough ? Accent : FLinearColor(0.42f, 0.44f, 0.48f));
 			Text(Layer + 2, X + 8.f, SlotY + 46.f, bEnough ? TEXT("闪避") : TEXT("耐力不足"), 10, bEnough ? TextDim : FLinearColor(0.42f, 0.44f, 0.48f));
 		}
 		Layer += 4;
@@ -255,6 +309,233 @@ int32 STrainHUDWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 			Y += 16.f;
 		}
 		Layer += 2;
+	}
+
+	// ---------------- F 队伍与入口交互（S2 增补；S3 进度/AI/虚影；S4 副本状态/倒地） ----------------
+	const UTrainSessionSubsystem* Session = PC->GetGameInstance() ? PC->GetGameInstance()->GetSubsystem<UTrainSessionSubsystem>() : nullptr;
+	if (Session && !Session->ShouldShowStartupMenu())
+	{
+		const float PanelX = 20.f, PanelY = 170.f, PanelW = 420.f;
+		TArray<FTrainSessionMember> Members;
+		Session->GetMembers(Members);
+		TArray<FTrainAICompanionInfo> AIs;
+		Session->GetAICompanionInfos(AIs);
+		const bool bApplicant = Session->IsLocalApplicant();
+		const bool bInTeam = Session->IsInTeam() && !bApplicant;
+		const int32 TotalInTeam = Members.Num() + AIs.Num();
+
+		// 队友/成员行（最多 3 行：真人队友 + AI 队友，自身不列）。
+		TArray<FString> MemberLines;
+		for (const FTrainSessionMember& M : Members)
+		{
+			if (!M.bIsSelf && MemberLines.Num() < 3)
+			{
+				const FString Role = M.bIsHost ? TEXT("房主") : TEXT("成员");
+				const FString State = M.bDowned
+					? FString::Printf(TEXT("倒地 %.1fs"), M.DownedElapsed)
+					: FString::Printf(TEXT("%s · 生命 %d/%d"), M.bReady ? TEXT("已准备") : TEXT("未准备"), FMath::RoundToInt(M.Health), FMath::RoundToInt(M.MaxHealth));
+				MemberLines.Add(FString::Printf(TEXT("[%s] %s · %s · %s"), *Role, *M.ProfileId, *M.HeroName, *State));
+			}
+		}
+		for (const FTrainAICompanionInfo& A : AIs)
+		{
+			if (MemberLines.Num() < 3)
+			{
+				const FString AIDetail = GameState && GameState->IsInDungeon() && A.StateText.Contains(TEXT("倒地"))
+					? FString::Printf(TEXT("[AI] %s · %s（队友靠近按住 F 救援，消耗 1 次队伍复活）"), *A.DisplayName, *A.StateText)
+					: FString::Printf(TEXT("[AI] %s · %s · 生命 %d/%d"), *A.DisplayName, *A.StateText, FMath::RoundToInt(A.Health), FMath::RoundToInt(A.MaxHealth));
+				MemberLines.Add(AIDetail);
+			}
+		}
+
+		FString ProgressLine;
+		const UTrainProfileSubsystem* Profile = PC->GetGameInstance()->GetSubsystem<UTrainProfileSubsystem>();
+		if ((bInTeam || (GameState && GameState->IsInDungeon())) && GameState)
+		{
+			const FTrainWorldProgress& WP = GameState->GetSharedWorldProgress();
+			ProgressLine = FString::Printf(TEXT("进度来源：房主存档 Host（Lv.%d · 击败 %d · 伤害 %d）"), WP.Level, WP.DummyKills, WP.TotalDamage);
+		}
+		else if (bApplicant)
+		{
+			ProgressLine = FString::Printf(TEXT("虚影代理：等待房主接受（剩余 %.1fs）"), Session->GetLocalApplicantRemaining());
+		}
+		else if (Profile && Profile->HasProfile())
+		{
+			const FTrainWorldProgress& WP = Profile->GetData().WorldProgress;
+			ProgressLine = FString::Printf(TEXT("进度：Lv.%d · 击败 %d · 伤害 %d（自身档案）"), WP.Level, WP.DummyKills, WP.TotalDamage);
+		}
+
+		int32 HintLines = 0;
+		if (!bInTeam && !bApplicant)
+		{
+			HintLines = 2;
+		}
+		else if (MemberLines.Num() == 0)
+		{
+			HintLines = 2;
+		}
+		// S5：始终追加一行键位/邮件提示（B 键角色界面 + 邮件（N）未领取提醒）。
+		HintLines += 1;
+		const float PanelH = 58.f + (ProgressLine.IsEmpty() ? 0.f : 18.f) + MemberLines.Num() * 22.f + HintLines * 18.f;
+		Box(Layer, PanelX, PanelY, PanelW, PanelH, PanelBg);
+
+		FString Header = TEXT("F 队伍（个人世界 · 未组队）");
+		if (Session->IsHosting())
+		{
+			Header = FString::Printf(TEXT("F 队伍（房主世界 · %d/%d）"), TotalInTeam, UTrainSessionSubsystem::MaxPlayers);
+		}
+		else if (Session->GetState() == ETrainSessionState::ConnectedClient)
+		{
+			Header = bApplicant
+				? FString::Printf(TEXT("F 队伍（虚影代理 · 等待房主接受）"))
+				: FString::Printf(TEXT("F 队伍（房主世界 · %d/%d）"), TotalInTeam, UTrainSessionSubsystem::MaxPlayers);
+		}
+		Text(Layer + 1, PanelX + 12.f, PanelY + 6.f, Header, 13, Accent);
+		float Y = PanelY + 28.f;
+		if (!ProgressLine.IsEmpty())
+		{
+			Text(Layer + 1, PanelX + 12.f, Y, ProgressLine, 10, TextDim);
+			Y += 18.f;
+		}
+		if (MemberLines.Num() > 0)
+		{
+			for (const FString& Line : MemberLines)
+			{
+				Text(Layer + 1, PanelX + 12.f, Y, Line, 10, TextWhite);
+				Y += 22.f;
+			}
+		}
+		else if (bApplicant)
+		{
+			Text(Layer + 1, PanelX + 12.f, Y, TEXT("T：队伍面板（可取消申请）"), 10, TextDim);
+			Y += 18.f;
+			Text(Layer + 1, PanelX + 12.f, Y, TEXT("P：组队平台（只读状态）"), 10, TextDim);
+		}
+		else if (!bInTeam)
+		{
+			const int32 RequiredGlory = GameState ? FMath::RoundToInt(GameState->GetDungeonRequiredGlory()) : 10;
+			Text(Layer + 1, PanelX + 12.f, Y, FString::Printf(TEXT("F：队伍列表（3m 内 · 要求荣耀装等 %d） · G：单人副本"), RequiredGlory), 10, TextDim);
+			Y += 18.f;
+			Text(Layer + 1, PanelX + 12.f, Y, TEXT("P：组队平台 · T：队伍面板（定位/准备/开始副本）"), 10, TextDim);
+			Y += 18.f;
+		}
+		else
+		{
+			Text(Layer + 1, PanelX + 12.f, Y, TEXT("P：组队平台 · T：队伍面板（定位/准备/开始副本）"), 10, TextDim);
+			Y += 18.f;
+			Text(Layer + 1, PanelX + 12.f, Y, TEXT("F：入口创建队伍/交互 · G：单人副本（需在入口 3m 内）"), 10, TextDim);
+			Y += 18.f;
+		}
+		{
+			const int32 MailCount = (Profile && Profile->HasProfile()) ? Profile->GetData().Mailbox.Num() : 0;
+			const FString CharacterKeyLine = MailCount > 0
+				? FString::Printf(TEXT("B：角色界面 · 邮件（%d）未领取提醒"), MailCount)
+				: FString(TEXT("B：角色界面（A 属性 / B 技能 / C 装备 / D 铭文）"));
+			Text(Layer + 1, PanelX + 12.f, Y, CharacterKeyLine, 10, MailCount > 0 ? Amber : TextDim);
+			Y += 18.f;
+		}
+		Layer += 2;
+
+		// AI 队友读条复活进度条（玩家对 AI 或 AI 对玩家）。
+		if (Hero && Hero->IsPlayerRevivingAI())
+		{
+			const float Progress = FMath::Clamp(Hero->GetReviveAIProgress(), 0.f, 1.f);
+			Box(Layer, 560.f, 640.f, 480.f, 34.f, FLinearColor(0.05f, 0.07f, 0.10f, 0.92f));
+			Box(Layer + 1, 572.f, 660.f, 456.f, 8.f, BarBg);
+			Box(Layer + 2, 572.f, 660.f, 456.f * Progress, 8.f, Cyan);
+			Text(Layer + 3, 572.f, 646.f, FString::Printf(TEXT("正在复活 AI 队友… 剩余 %.1fs（松开 F 中断）"), Hero->GetReviveAIRemaining()), 11, TextWhite);
+			Layer += 4;
+		}
+
+		// 顶部可读横幅（一次性事件提示）
+		const FString Banner = Session->GetBannerText();
+		if (!Banner.IsEmpty())
+		{
+			// S5：开箱结果等多行提示（按行渲染，横幅高度随行数增长）。
+			TArray<FString> BannerLines;
+			Banner.ParseIntoArrayLines(BannerLines, false);
+			const int32 LineCount = FMath::Max(1, BannerLines.Num());
+			const float BannerH = 24.f + LineCount * 20.f;
+			Box(Layer, 380.f, 80.f, 760.f, BannerH, FLinearColor(0.05f, 0.07f, 0.10f, 0.92f));
+			float LineY = 88.f;
+			for (const FString& BannerLine : BannerLines)
+			{
+				Text(Layer + 1, 396.f, LineY, BannerLine, 14, Accent);
+				LineY += 20.f;
+			}
+			Layer += 2;
+		}
+
+		// 交互提示条（入口附近）
+		const FString Hint = Session->GetInteractionHint(Hero);
+		if (!Hint.IsEmpty())
+		{
+			Box(Layer, 540.f, 700.f, 520.f, 40.f, FLinearColor(0.05f, 0.07f, 0.10f, 0.92f));
+			Text(Layer + 1, 556.f, 710.f, Hint, 13, Accent);
+			Layer += 2;
+		}
+	}
+
+	// ---------------- S4：Boss 预警 / 倒地自救与救援 / 退出请求 / 大世界阵亡 ----------------
+	if (GameState && Hero && World)
+	{
+		if (GameState->IsInDungeon())
+		{
+			// Boss 招式预警横幅（前摇期间）。
+			const FString Telegraph = GameState->GetBossTelegraphText();
+			if (!Telegraph.IsEmpty() && GameState->GetBossTelegraphRemaining() > 0.f)
+			{
+				Box(Layer, 430.f, 112.f, 740.f, 40.f, FLinearColor(0.30f, 0.06f, 0.05f, 0.92f));
+				Text(Layer + 1, 446.f, 122.f, FString::Printf(TEXT("预警：%s（前摇 %.1fs）"), *Telegraph, GameState->GetBossTelegraphRemaining()), 14, FLinearColor(1.f, 0.72f, 0.35f));
+				Layer += 2;
+			}
+
+			// 自身倒地：自救倒计时与救援提示。
+			if (Hero->IsDowned())
+			{
+				const float DownedRemain = Hero->GetDownedRemaining();
+				const float Elapsed = Hero->GetDownedElapsed();
+				Box(Layer, 500.f, 690.f, 600.f, 70.f, FLinearColor(0.28f, 0.06f, 0.06f, 0.92f));
+				Text(Layer + 1, 516.f, 700.f, FString::Printf(TEXT("你已倒地（已过 %.1fs / 保护 %.1fs）"), Elapsed, DownedRemain), 15, FLinearColor(1.f, 0.75f, 0.45f));
+				if (DownedRemain > 0.f)
+				{
+					Text(Layer + 1, 516.f, 726.f, FString::Printf(TEXT("等待保护结束（剩余 %.1fs）后可 F 自救，或队友按住 F 救援"), DownedRemain), 11, TextWhite);
+				}
+				else
+				{
+					Text(Layer + 1, 516.f, 726.f, TEXT("F：自救（消耗 1 次队伍复活）· 队友按住 F 可救援（受击/离开/倒地中断）"), 11, TextWhite);
+				}
+				Layer += 2;
+			}
+			else if (Hero->IsRescuingHero())
+			{
+				const float Progress = FMath::Clamp(Hero->GetRescueProgress(), 0.f, 1.f);
+				const ATrainBaseHero* Rt = Hero->GetRescueTarget();
+				const FString TargetName = Rt && Rt->GetController() && Rt->GetController()->PlayerState ? Cast<ATrainPlayerState>(Rt->GetController()->PlayerState)->GetProfileId() : FString(TEXT("队友"));
+				Box(Layer, 560.f, 640.f, 480.f, 34.f, FLinearColor(0.05f, 0.07f, 0.10f, 0.92f));
+				Box(Layer + 1, 572.f, 660.f, 456.f, 8.f, BarBg);
+				Box(Layer + 2, 572.f, 660.f, 456.f * Progress, 8.f, Green);
+				Text(Layer + 3, 572.f, 646.f, FString::Printf(TEXT("正在救援 %s… 剩余 %.1fs（受击/离开/倒地中断）"), *TargetName, Hero->GetRescueRemaining()), 11, TextWhite);
+				Layer += 4;
+			}
+
+			// 通关后：房主看到成员退出请求提示。
+			const FString ExitReq = GameState->GetExitRequestProfileId();
+			if (GameState->IsDungeonCleared() && !ExitReq.IsEmpty() && Session && Session->IsHosting())
+			{
+				Box(Layer, 450.f, 120.f, 700.f, 36.f, FLinearColor(0.05f, 0.07f, 0.10f, 0.92f));
+				Text(Layer + 1, 466.f, 128.f, FString::Printf(TEXT("%s 请求退出副本，请在出口按 F 确认"), *ExitReq), 12, Accent);
+				Layer += 2;
+			}
+		}
+		else if (!Hero->IsAlive() && !Hero->IsDowned())
+		{
+			// 大世界阵亡：F 立即复活于初始出生点。
+			Box(Layer, 560.f, 690.f, 480.f, 52.f, FLinearColor(0.28f, 0.06f, 0.06f, 0.92f));
+			Text(Layer + 1, 574.f, 700.f, TEXT("英雄已阵亡"), 14, FLinearColor(1.f, 0.75f, 0.45f));
+			Text(Layer + 1, 574.f, 722.f, TEXT("按 F 立即复活于初始出生点（不消耗副本复活次数）"), 11, TextWhite);
+			Layer += 2;
+		}
 	}
 
 	// ---------------- E 调试开关（右上） ----------------

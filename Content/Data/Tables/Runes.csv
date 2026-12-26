@@ -1,0 +1,4 @@
+﻿RuneId,DisplayName,Stat,Value,SlotType,Description
+Rune_Attack,战纹,Attack,10,Any,攻击力 +10
+Rune_Guard,守纹,Defense,15,Any,防御力 +15
+Rune_Insight,悟纹,CritRate,0.03,Any,暴击率 +3%

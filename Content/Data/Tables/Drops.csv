@@ -1,0 +1,8 @@
+﻿DropId,SourceType,SourceId,ItemType,ItemId,MinCount,MaxCount,Weight,DropChance,Description
+Chest_S4_Equip1,Chest,Dungeon_S4,Equipment,SetEquip,1,1,1,1.0,第 1 件随机套装装备
+Chest_S4_Equip2,Chest,Dungeon_S4,Equipment,SetEquip,1,1,1,1.0,第 2 件随机套装装备
+Chest_S4_Gem,Chest,Dungeon_S4,Gem,SetGem,1,1,1,1.0,随机 1 颗宝石（炎晶/霜晶等概率）
+Chest_S4_Gold,Chest,Dungeon_S4,Currency,Gold,80,120,1,1.0,金币
+Chest_S4_Essence,Chest,Dungeon_S4,Currency,Essence,10,20,1,1.0,精华
+Chest_S4_MatA,Chest,Dungeon_S4,Material,TrainingShard,1,2,1,1.0,训练碎片
+Chest_S4_MatB,Chest,Dungeon_S4,Material,EssenceShard,1,1,1,0.5,精华碎片

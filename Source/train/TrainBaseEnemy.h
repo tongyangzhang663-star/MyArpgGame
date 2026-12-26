@@ -9,6 +9,7 @@ class UTrainVitalAttributeSet;
 class UTrainAbilityComponent;
 class UTrainEnemyDefinition;
 class UAbilitySystemComponent;
+class ATrainBaseHero;
 
 /**
  * 所有敌人的基类（小怪 / Boss / 训练假人）。
@@ -33,12 +34,22 @@ public:
 	virtual UTrainAbilityComponent* GetAbilityComponent() const override;
 
 	const UTrainEnemyDefinition* GetEnemyDefinition() const;
+	FName GetEnemyDefinitionId() const;
+	/** S4：运行时指定该实例使用的敌人定义行（Mob_Melee / Boss_1 等）；需在 BeginPlay 之前调用（SpawnActorDeferred 场景）。 */
+	void SetEnemyDefinitionId(FName InEnemyId) { EnemyIdOverride = InEnemyId; }
 	FText GetEnemyDisplayName() const;
 	bool IsWindingUp() const { return bWindingUp; }
 	float GetWindupRemaining() const { return WindupRemaining; }
 	float GetResetRemaining() const { return ResetRemaining; }
 	float GetHealthValue() const;
 	float GetMaxHealthValue() const;
+
+	/** S4：副本内敌人死亡后不自动重生（由副本波次管理清理/重刷）。 */
+	void SetDungeonEnemy(bool bInDungeonEnemy) { bDungeonEnemy = bInDungeonEnemy; }
+	bool IsDungeonEnemy() const { return bDungeonEnemy; }
+	/** 出生后的短暂休眠（不行动、不造成伤害）。 */
+	void SetSpawnDelay(float InSeconds) { SpawnDelayRemaining = FMath::Max(0.f, InSeconds); }
+	float GetSpawnDelayRemaining() const { return SpawnDelayRemaining; }
 
 	// 统一战斗管线回调
 	virtual void HandleDeath() override;
@@ -48,8 +59,15 @@ protected:
 	void TickServer(float DeltaSeconds);
 	virtual void TickBehavior(float DeltaSeconds) {}
 	virtual void OnEnemyReset() {}
+	virtual float GetRespawnDelaySeconds() const;
 	void ResetEnemy();
 	void SetWindingUp(bool bInWindingUp, float InRemaining);
+
+	/** 服务器：选一个存活真人英雄（小怪/Boss 默认只选真人）。CanAttackFlying 为 true 时要求可移动（非倒地）。 */
+	class ATrainBaseHero* FindNearestAliveHero(float MaxRange, bool bChooseChargingTarget = false) const;
+	bool bDungeonEnemy = false;
+	float SpawnDelayRemaining = 0.f;
+	FName EnemyIdOverride = NAME_None;
 
 	UPROPERTY(VisibleAnywhere, Category = "Train|Enemy")
 	TObjectPtr<UTrainAbilitySystemComponent> AbilitySystemComponent;

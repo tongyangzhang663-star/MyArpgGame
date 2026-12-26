@@ -71,7 +71,7 @@ UTrainDodgeAbility::UTrainDodgeAbility()
 {
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
-	CostGameplayEffectClass = UTrainDodgeCostEffect::StaticClass();
+	// 耐力消耗由 ExecuteDodge 以 SetByCaller 施加（数值来自数据表），不通过 CostGameplayEffectClass 自动施加。
 	FGameplayTagContainer Tags;
 	Tags.AddTag(TrainGameplayTags::Ability_Dodge);
 	SetAssetTags(Tags);

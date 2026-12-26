@@ -1,0 +1,4 @@
+﻿RoleId,DisplayName,Description,EffectStat,EffectMode,EffectValue,DungeonLimit
+Assault,强攻,强攻定位：自身破势强度 +15%,BreakPower,Self,0.15,-1
+Confront,对抗,对抗定位：全队破势效率 +20%，副本内优先吸引 Boss 仇恨,BreakEfficiency,Team,0.20,1
+Support,辅助,辅助定位：自身治疗强度 +20%,HealingPower,Self,0.20,1

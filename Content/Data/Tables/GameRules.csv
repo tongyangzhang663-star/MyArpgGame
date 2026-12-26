@@ -1,0 +1,6 @@
+﻿RuleId,Value,Description
+DefenseCurveK,500,防御减伤曲线常数
+MaxCritRate,1.0,暴击率上限
+MaxCooldownReduction,0.5,冷却缩减上限
+MailboxCapacity,50,邮件容量
+MailExpireDays,0,邮件过期天数（0=永不过期）

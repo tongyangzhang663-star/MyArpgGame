@@ -1,0 +1,2 @@
+﻿DungeonId,DisplayName,RequiredGlory,TimeLimitSeconds,ReviveCount,ReviveDelaySeconds,RescueHoldSeconds,AggroWindowSeconds,Wave1Enemies,Wave2Boss,Wave3Boss,Description
+Dungeon_S4,裂地遗迹（S4 验证副本）,10,900,5,15,1.5,10,"Mob_Melee,Mob_Melee,Mob_Ranged,Mob_Charge",Boss_1,Boss_2,S4 副本与 Boss 验证切片

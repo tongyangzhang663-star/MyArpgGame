@@ -1,0 +1,5 @@
+﻿SkillId,DisplayName,AbilityTag,CooldownSeconds,StaminaCost,Damage,AttackInterval,Range,DurationSeconds,InvincibleSeconds,StaminaRegenDelay,StaminaRegenPerSecond,ToughnessDamage,Description,Element,MaxLevel,LevelDamageBonus,UpgradeGoldCost,UpgradeEssenceCost,UpgradeMaterialId,UpgradeMaterialCount
+BasicAttack,普攻,Ability.BasicAttack,0,0,100,0.6,400,0,0,0,0,10,,Physical,2,0.10,60,0,,0
+QSkill,技能一,Ability.QSkill,6,0,250,0,400,0,0,0,0,20,,Fire,2,0.10,100,10,,0
+Dodge,闪避,Ability.Dodge,0,25,0,0,0,0,0.3,1,20,0,,,1,0,0,0,,0
+DodgeAttack,闪避攻击,,0,0,130,0,400,3,0,0,0,15,被动状态,Ice,1,0,0,0,,0

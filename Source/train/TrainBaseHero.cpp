@@ -12,16 +12,19 @@
 #include "TrainAbilitySystemComponent.h"
 #include "TrainAbilities.h"
 #include "TrainAttributeSet.h"
-#include "TrainCombatConfig.h"
 #include "TrainCombatLibrary.h"
 #include "TrainDataAssets.h"
+#include "TrainGameData.h"
 #include "TrainEquipmentComponent.h"
 #include "TrainGameplayEffects.h"
 #include "TrainGameplayTags.h"
 #include "TrainGameState.h"
+#include "TrainTableRows.h"
+#include "TrainAICompanion.h"
 #include "TrainInputConfig.h"
 #include "TrainPlayerController.h"
 #include "TrainPlayerState.h"
+#include "TrainProfile.h"
 #include "TrainRuneComponent.h"
 #include "TrainBaseEnemy.h"
 #include "TrainHeroes.h"
@@ -40,7 +43,7 @@ ATrainBaseHero::ATrainBaseHero()
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
-	FollowCamera->FieldOfView = TrainCombatConfig::CameraFOV;
+	FollowCamera->FieldOfView = 90.f; // 运行时由数据表（Heroes.CameraFOV）覆盖
 
 	AbilityComponent = CreateDefaultSubobject<UTrainAbilityComponent>(TEXT("AbilityComponent"));
 	EquipmentComponent = CreateDefaultSubobject<UTrainEquipmentComponent>(TEXT("EquipmentComponent"));
@@ -63,11 +66,106 @@ void ATrainBaseHero::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ATrainBaseHero, CurrentTarget);
+	DOREPLIFETIME(ATrainBaseHero, bDowned);
+	DOREPLIFETIME(ATrainBaseHero, DownedElapsed);
+	DOREPLIFETIME(ATrainBaseHero, bRescuingHero);
+	DOREPLIFETIME(ATrainBaseHero, RescueProgress);
+	DOREPLIFETIME(ATrainBaseHero, RescueTargetSlot);
 }
 
 const UTrainHeroDefinition* ATrainBaseHero::GetHeroDefinition() const
 {
-	return HeroDefinitionClass ? GetDefault<UTrainHeroDefinition>(HeroDefinitionClass) : nullptr;
+	const UTrainHeroDefinition* CDO = HeroDefinitionClass ? GetDefault<UTrainHeroDefinition>(HeroDefinitionClass) : nullptr;
+	if (!CDO)
+	{
+		return nullptr;
+	}
+	if (UTrainGameData* Data = UTrainGameData::Get(this))
+	{
+		Data->EnsureLoaded();
+		if (UTrainHeroDefinition* Def = Data->GetHeroDefinition(CDO->HeroId))
+		{
+			return Def;
+		}
+	}
+	return CDO;
+}
+
+namespace
+{
+	const FTrainSkillRow* FindTrainSkill(const UObject* Context, const TCHAR* SkillId)
+	{
+		if (UTrainGameData* Data = UTrainGameData::Get(Context))
+		{
+			Data->EnsureLoaded();
+			return Data->FindSkill(FName(SkillId));
+		}
+		return nullptr;
+	}
+}
+
+float ATrainBaseHero::GetBasicAttackDamage() const
+{
+	const FTrainSkillRow* Row = FindTrainSkill(this, TEXT("BasicAttack"));
+	return Row ? Row->Damage : 0.f;
+}
+
+float ATrainBaseHero::GetDodgeAttackDamage() const
+{
+	const FTrainSkillRow* Row = FindTrainSkill(this, TEXT("DodgeAttack"));
+	return Row ? Row->Damage : 0.f;
+}
+
+float ATrainBaseHero::GetQSkillDamage() const
+{
+	const FTrainSkillRow* Row = FindTrainSkill(this, TEXT("QSkill"));
+	return Row ? Row->Damage : 0.f;
+}
+
+float ATrainBaseHero::GetQSkillCooldownSeconds() const
+{
+	const FTrainSkillRow* QRow = FindTrainSkill(this, TEXT("QSkill"));
+	const float BaseCooldown = QRow ? QRow->CooldownSeconds : 0.f;
+	float Reduction = 0.f;
+	if (const ATrainPlayerState* PS = GetPlayerState<ATrainPlayerState>())
+	{
+		Reduction = PS->GetGrowthAttribute(TEXT("CooldownReduction"), 0.f);
+	}
+	float MaxReduction = 0.5f;
+	if (UTrainGameData* Data = UTrainGameData::Get(this))
+	{
+		Data->EnsureLoaded();
+		if (const FTrainGameRuleRow* Rule = Data->FindGameRule(TEXT("MaxCooldownReduction")))
+		{
+			MaxReduction = FMath::Clamp(Rule->Value, 0.f, 1.f);
+		}
+	}
+	Reduction = FMath::Clamp(Reduction, 0.f, MaxReduction);
+	return BaseCooldown * (1.f - Reduction);
+}
+
+float ATrainBaseHero::GetDodgeStaminaCost() const
+{
+	const FTrainSkillRow* Row = FindTrainSkill(this, TEXT("Dodge"));
+	return Row ? Row->StaminaCost : 0.f;
+}
+
+float ATrainBaseHero::GetLockRange() const
+{
+	const UTrainHeroDefinition* Def = GetHeroDefinition();
+	if (!Def)
+	{
+		return 0.f;
+	}
+	if (UTrainGameData* Data = UTrainGameData::Get(this))
+	{
+		Data->EnsureLoaded();
+		if (const FTrainHeroRow* Row = Data->FindHero(Def->HeroId))
+		{
+			return Row->LockRange;
+		}
+	}
+	return 0.f;
 }
 
 FText ATrainBaseHero::GetHeroDisplayName() const
@@ -111,24 +209,25 @@ void ATrainBaseHero::BindAbilitySystem()
 		ASC->InitAbilityActorInfo(PS, this);
 	}
 
-	if (HasAuthority())
+	if (const UTrainHeroDefinition* Def = GetHeroDefinition())
 	{
-		if (const UTrainHeroDefinition* Def = GetHeroDefinition())
+		if (FollowCamera)
+		{
+			FollowCamera->FieldOfView = Def->CameraFOV;
+		}
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			Move->MaxWalkSpeed = Def->MoveSpeed;
+		}
+		if (HasAuthority())
 		{
 			TeamId = Def->TeamId;
-			if (UCharacterMovementComponent* Move = GetCharacterMovement())
-			{
-				Move->MaxWalkSpeed = Def->MoveSpeed;
-			}
-			if (FollowCamera)
-			{
-				FollowCamera->FieldOfView = Def->CameraFOV;
-			}
 			PS->EnsureHeroAttributesInitialized(Def);
 			if (AbilityComponent)
 			{
 				AbilityComponent->GrantAbilities(Def->DefaultAbilities, PS);
 			}
+			RefreshRoleBonusServer();
 		}
 	}
 }
@@ -234,8 +333,19 @@ void ATrainBaseHero::OnLook(const FInputActionValue& Value)
 		return;
 	}
 	const FVector2D LookValue = Value.Get<FVector2D>();
-	AddControllerYawInput(LookValue.X);
-	AddControllerPitchInput(LookValue.Y);
+	float Sensitivity = 1.f;
+	if (const UGameInstance* GI = GetGameInstance())
+	{
+		if (const UTrainProfileSubsystem* Profile = GI->GetSubsystem<UTrainProfileSubsystem>())
+		{
+			if (Profile->HasProfile())
+			{
+				Sensitivity = Profile->GetData().Settings.MouseSensitivity;
+			}
+		}
+	}
+	AddControllerYawInput(LookValue.X * Sensitivity);
+	AddControllerPitchInput(LookValue.Y * Sensitivity);
 }
 
 void ATrainBaseHero::OnAttackPressed()
@@ -317,7 +427,14 @@ void ATrainBaseHero::TryBasicAttack()
 	}
 
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (LastBasicAttackTime >= 0.0 && Now - LastBasicAttackTime < TrainCombatConfig::AttackInterval)
+	const FTrainSkillRow* BasicRow = FindTrainSkill(this, TEXT("BasicAttack"));
+	const float AttackInterval = BasicRow ? BasicRow->AttackInterval : 0.f;
+	const float AttackRange = BasicRow ? BasicRow->Range : 0.f;
+	if (AttackInterval <= 0.f)
+	{
+		return;
+	}
+	if (LastBasicAttackTime >= 0.0 && Now - LastBasicAttackTime < AttackInterval)
 	{
 		return;
 	}
@@ -329,7 +446,7 @@ void ATrainBaseHero::TryBasicAttack()
 		AddGameLog(TEXT("攻击落空：无目标"), FLinearColor(0.8f, 0.8f, 0.8f));
 		return;
 	}
-	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > TrainCombatConfig::AttackRange)
+	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > AttackRange)
 	{
 		AddGameLog(TEXT("攻击落空：超出范围"), FLinearColor(0.8f, 0.8f, 0.8f));
 		return;
@@ -359,6 +476,9 @@ void ATrainBaseHero::TryQSkill()
 		return;
 	}
 
+	const FTrainSkillRow* QRow = FindTrainSkill(this, TEXT("QSkill"));
+	const float QRange = QRow ? QRow->Range : 0.f;
+
 	UpdateTargetServer(GetWorld()->GetTimeSeconds());
 	ATrainBaseEnemy* Target = CurrentTarget;
 	if (!IsValid(Target) || !Target->IsAlive())
@@ -366,7 +486,7 @@ void ATrainBaseHero::TryQSkill()
 		AddGameLog(TEXT("攻击落空：无目标"), FLinearColor(0.8f, 0.8f, 0.8f));
 		return;
 	}
-	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > TrainCombatConfig::AttackRange)
+	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > QRange)
 	{
 		AddGameLog(TEXT("攻击落空：超出范围"), FLinearColor(0.8f, 0.8f, 0.8f));
 		return;
@@ -384,7 +504,7 @@ void ATrainBaseHero::TryDodge()
 	{
 		return;
 	}
-	if (GetStamina() < TrainCombatConfig::DodgeStaminaCost)
+	if (GetStamina() < GetDodgeStaminaCost())
 	{
 		AddGameLog(TEXT("耐力不足"), FLinearColor(0.8f, 0.8f, 0.8f));
 		return;
@@ -415,14 +535,15 @@ void ATrainBaseHero::ExecuteBasicAttack()
 		AddGameLog(TEXT("攻击落空：无目标"), FLinearColor(0.8f, 0.8f, 0.8f));
 		return;
 	}
-	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > TrainCombatConfig::AttackRange)
+	const FTrainSkillRow* BasicRow = FindTrainSkill(this, TEXT("BasicAttack"));
+	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > (BasicRow ? BasicRow->Range : 0.f))
 	{
 		return;
 	}
 
 	const bool bUseDodgeAttack = bDodgeAttackActive
 		&& UTrainCombatLibrary::HasActiveEffect(ASC, UTrainDodgeAttackStateEffect::StaticClass());
-	const float Amount = bUseDodgeAttack ? TrainCombatConfig::EnhancedAttackDamage : TrainCombatConfig::BasicAttackDamage;
+	const float Amount = bUseDodgeAttack ? GetDodgeAttackDamage() : GetBasicAttackDamage();
 	FaceTarget(Target);
 	UTrainCombatLibrary::ApplyDamage(ASC, Target->GetTrainASC(), Amount, bUseDodgeAttack ? TrainGameplayTags::Damage_Hero_DodgeAttack : TrainGameplayTags::Damage_Hero_Basic);
 
@@ -451,14 +572,15 @@ void ATrainBaseHero::ExecuteQSkill()
 	{
 		return;
 	}
-	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > TrainCombatConfig::AttackRange)
+	const FTrainSkillRow* QRow = FindTrainSkill(this, TEXT("QSkill"));
+	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > (QRow ? QRow->Range : 0.f))
 	{
 		return;
 	}
 
 	FaceTarget(Target);
-	UTrainCombatLibrary::ApplyDamage(ASC, Target->GetTrainASC(), TrainCombatConfig::QDamage, TrainGameplayTags::Damage_Hero_Q);
-	UTrainCombatLibrary::ApplyEffectToSelf(ASC, UTrainQCooldownEffect::StaticClass(), this);
+	UTrainCombatLibrary::ApplyDamage(ASC, Target->GetTrainASC(), GetQSkillDamage(), TrainGameplayTags::Damage_Hero_Q);
+	UTrainCombatLibrary::ApplyEffectToSelf(ASC, UTrainQCooldownEffect::StaticClass(), this, TEXT("Duration"), GetQSkillCooldownSeconds());
 }
 
 void ATrainBaseHero::ExecuteDodge()
@@ -473,9 +595,15 @@ void ATrainBaseHero::ExecuteDodge()
 		return;
 	}
 
-	// 耐力由 GA 的 Cost GE（UTrainDodgeCostEffect）扣除；这里只施加无敌帧并重置耐力恢复延迟。
-	UTrainCombatLibrary::ApplyEffectToSelf(ASC, UTrainInvincibleEffect::StaticClass(), this);
-	StaminaRegenStartTime = GetWorld()->GetTimeSeconds() + TrainCombatConfig::StaminaRegenDelay;
+	// 耐力消耗以 SetByCaller 负值施加（数值来自数据表），随后施加无敌帧并重置耐力恢复延迟。
+	const FTrainSkillRow* DodgeRow = FindTrainSkill(this, TEXT("Dodge"));
+	if (!DodgeRow)
+	{
+		return;
+	}
+	UTrainCombatLibrary::ApplyEffectToSelf(ASC, UTrainDodgeCostEffect::StaticClass(), this, TEXT("StaminaCost"), -DodgeRow->StaminaCost);
+	UTrainCombatLibrary::ApplyEffectToSelf(ASC, UTrainInvincibleEffect::StaticClass(), this, TEXT("Duration"), DodgeRow->InvincibleSeconds);
+	StaminaRegenStartTime = GetWorld()->GetTimeSeconds() + (DodgeRow ? DodgeRow->StaminaRegenDelay : 0.f);
 }
 
 bool ATrainBaseHero::IsInvincibleAt(double ServerTime) const
@@ -501,7 +629,8 @@ void ATrainBaseHero::NotifyDodgeSuccess()
 
 	AddGameLog(TEXT("闪避成功"), FLinearColor(0.35f, 0.85f, 0.35f));
 	ASC->RemoveActiveGameplayEffectBySourceEffect(UTrainDodgeAttackStateEffect::StaticClass(), nullptr);
-	UTrainCombatLibrary::ApplyEffectToSelf(ASC, UTrainDodgeAttackStateEffect::StaticClass(), this);
+	const FTrainSkillRow* DodgeAttackRow = FindTrainSkill(this, TEXT("DodgeAttack"));
+	UTrainCombatLibrary::ApplyEffectToSelf(ASC, UTrainDodgeAttackStateEffect::StaticClass(), this, TEXT("Duration"), DodgeAttackRow ? DodgeAttackRow->DurationSeconds : 0.f);
 	bDodgeAttackActive = true;
 	AddGameLog(TEXT("闪避攻击已触发"), FLinearColor(1.f, 0.72f, 0.15f));
 }
@@ -512,8 +641,20 @@ void ATrainBaseHero::HandleDeath()
 	{
 		return;
 	}
+	CancelReviveAI();
+	CancelRescueHero();
 	SetDead(true);
-	DeadEndTime = GetWorld()->GetTimeSeconds() + TrainCombatConfig::HeroResetDelay;
+	const bool bInDungeon = [this]()
+	{
+		if (const ATrainGameState* GS = GetWorld() ? GetWorld()->GetGameState<ATrainGameState>() : nullptr)
+		{
+			return GS->IsInDungeon() && !GS->IsDungeonCleared();
+		}
+		return false;
+	}();
+	// S4：大世界不再自动 2s/10s 重置，改为死亡后立即按 F 在原出生点复活；
+	// 副本内进入倒地状态（15s 后可自救或队友按住 F 1.5s 救援，消耗共享复活次数）。
+	DeadEndTime = -1.0;
 	CurrentTarget = nullptr;
 	if (UTrainAbilitySystemComponent* ASC = GetTrainASC())
 	{
@@ -524,16 +665,379 @@ void ATrainBaseHero::HandleDeath()
 		Move->StopMovementImmediately();
 		Move->DisableMovement();
 	}
-	AddGameLog(TEXT("英雄阵亡"), FLinearColor(1.f, 0.3f, 0.3f));
+	if (ATrainPlayerState* PS = GetPlayerState<ATrainPlayerState>())
+	{
+		PS->UpdateDowned(bInDungeon, 0.f);
+	}
+	if (bInDungeon)
+	{
+		bDowned = true;
+		DownedStartTime = GetWorld()->GetTimeSeconds();
+		DownedElapsed = 0.f;
+		AddGameLog(FString::Printf(TEXT("%s 倒地（15s 后可自救或等待队友救援）"), *GetHeroDisplayName().ToString()), FLinearColor(1.f, 0.45f, 0.25f));
+		UE_LOG(LogTemp, Display, TEXT("[TrainDungeon] 玩家倒地：%s"), *GetHeroDisplayName().ToString());
+	}
+	else
+	{
+		bDowned = false;
+		DownedElapsed = 0.f;
+		DownedStartTime = -1.0;
+		AddGameLog(TEXT("英雄阵亡"), FLinearColor(1.f, 0.3f, 0.3f));
+	}
+	// 同步阵亡状态到 PlayerState，保证 HUD/队伍面板与 AI 复活判定能读到 bReplicatedAlive=false。
+	SyncSessionVitalsServer();
 }
 
-void ATrainBaseHero::ResetAfterDeath()
+void ATrainBaseHero::OnDamaged(float Amount)
 {
+	if (Amount > 0.f)
+	{
+		if (bRevivingAI)
+		{
+			CancelReviveAI();
+		}
+		if (bRescuingHero)
+		{
+			// 救援者受到攻击 → 中断救援，需重新按住 F。
+			CancelRescueHero();
+			AddGameLog(TEXT("救援被打断"), FLinearColor(0.95f, 0.55f, 0.25f));
+		}
+	}
+}
+
+void ATrainBaseHero::ReviveWithHealthFraction(float Fraction)
+{
+	if (!HasAuthority() || !IsDead())
+	{
+		return;
+	}
+	CancelReviveAI();
 	SetDead(false);
 	DeadEndTime = -1.0;
 	LastBasicAttackTime = -1.0;
 	StaminaRegenStartTime = -1.0;
 	bDodgeAttackActive = false;
+	bDowned = false;
+	DownedElapsed = 0.f;
+	DownedStartTime = -1.0;
+	if (ATrainPlayerState* PS = GetPlayerState<ATrainPlayerState>())
+	{
+		PS->UpdateDowned(false, 0.f);
+	}
+
+	UTrainAbilitySystemComponent* ASC = GetTrainASC();
+	if (ASC)
+	{
+		ASC->RemoveActiveGameplayEffectBySourceEffect(UTrainDodgeAttackStateEffect::StaticClass(), nullptr);
+		ASC->RemoveActiveGameplayEffectBySourceEffect(UTrainInvincibleEffect::StaticClass(), nullptr);
+		ASC->RemoveActiveGameplayEffectBySourceEffect(UTrainQCooldownEffect::StaticClass(), nullptr);
+		const UTrainHeroDefinition* Def = GetHeroDefinition();
+		const UTrainVitalAttributeSet* Vital = GetVitalAttributeSet();
+		const float MaxHealth = (Vital && Vital->GetMaxHealth() > 0.f) ? Vital->GetMaxHealth() : (Def ? Def->MaxHealth : 1.f);
+		const float MaxStamina = Def ? Def->MaxStamina : 0.f;
+		const float NewHealth = FMath::Clamp(MaxHealth * FMath::Clamp(Fraction, 0.01f, 1.f), 1.f, MaxHealth);
+		ASC->SetNumericAttributeBase(UTrainVitalAttributeSet::GetHealthAttribute(), NewHealth);
+		ASC->SetNumericAttributeBase(UTrainHeroAttributeSet::GetStaminaAttribute(), MaxStamina);
+	}
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->SetMovementMode(MOVE_Walking);
+	}
+	SyncSessionVitalsServer();
+	AddGameLog(FString::Printf(TEXT("%s 已被复活"), *GetHeroDisplayName().ToString()), FLinearColor(0.4f, 0.9f, 0.5f));
+}
+
+bool ATrainBaseHero::TryStartReviveAI(ATrainAICompanion* Target)
+{
+	if (!HasAuthority() || IsDead() || !IsValid(Target) || !Target->IsPlayerReviveAvailable())
+	{
+		return false;
+	}
+	ATrainGameState* GS = GetWorld() ? GetWorld()->GetGameState<ATrainGameState>() : nullptr;
+	const bool bInDungeon = GS && GS->IsInDungeon() && !GS->IsDungeonCleared();
+	if (bInDungeon)
+	{
+		// S4 统一倒地规则：副本内救起 AI 与救起玩家一致，消耗 1 次队伍共享复活。
+		if (Target->IsDowned() && Target->GetDownedRemaining() > 0.f)
+		{
+			AddGameLog(FString::Printf(TEXT("AI 队友倒地保护中，还需 %.1fs"), Target->GetDownedRemaining()), FLinearColor(0.85f, 0.85f, 0.85f));
+			return false;
+		}
+		if (GS->DungeonRevivesRemaining <= 0)
+		{
+			AddGameLog(TEXT("队伍复活次数已用完，无法救援"), FLinearColor(1.f, 0.4f, 0.3f));
+			return false;
+		}
+	}
+	UTrainGameData* Data = UTrainGameData::Get(this);
+	if (!Data)
+	{
+		return false;
+	}
+	Data->EnsureLoaded();
+	const FTrainCompanionRow* Row = Data->FindCompanion(FName(*Target->GetCompanionKey()));
+	const float Range = Row ? Row->ReviveRange : 350.f;
+	float Channel = Row ? Row->ReviveChannelSeconds : 2.f;
+	if (bInDungeon)
+	{
+		const FTrainDungeonRow* DungeonRow = Data->FindDungeon(TEXT("Dungeon_S4"));
+		Channel = DungeonRow ? FMath::Max(0.1f, DungeonRow->RescueHoldSeconds) : 1.5f;
+	}
+	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > Range)
+	{
+		AddGameLog(TEXT("距离太远，无法复活 AI 队友"), FLinearColor(0.8f, 0.8f, 0.8f));
+		return false;
+	}
+	if (bRevivingAI && AIReviveTarget == Target)
+	{
+		return true;
+	}
+	if (bRevivingAI)
+	{
+		bRevivingAI = false;
+		AIReviveTarget = nullptr;
+		AIReviveEndTime = -1.0;
+	}
+	bRevivingAI = true;
+	AIReviveTarget = Target;
+	AIReviveTotal = FMath::Max(0.1f, Channel);
+	AIReviveEndTime = GetWorld()->GetTimeSeconds() + AIReviveTotal;
+	AIReviveStartLocation = GetActorLocation();
+	AddGameLog(FString::Printf(TEXT("正在复活 AI 队友 %s…"), *Target->GetCompanionDisplayName()), FLinearColor(0.55f, 0.75f, 1.f));
+	UE_LOG(LogTemp, Display, TEXT("[TrainDungeon] AI 救援开始：%s -> AI %s（读条 %.1fs 副本内=%d）"), *GetHeroDisplayName().ToString(), *Target->GetCompanionDisplayName(), AIReviveTotal, bInDungeon ? 1 : 0);
+	return true;
+}
+
+void ATrainBaseHero::CancelReviveAI()
+{
+	if (!bRevivingAI)
+	{
+		return;
+	}
+	bRevivingAI = false;
+	AIReviveTarget = nullptr;
+	AIReviveEndTime = -1.0;
+	AIReviveTotal = 0.f;
+	AddGameLog(TEXT("复活 AI 队友被打断"), FLinearColor(0.8f, 0.8f, 0.8f));
+}
+
+float ATrainBaseHero::GetReviveAIProgress() const
+{
+	if (!bRevivingAI || AIReviveEndTime <= 0.0 || !GetWorld())
+	{
+		return 0.f;
+	}
+	const double Remaining = AIReviveEndTime - GetWorld()->GetTimeSeconds();
+	return AIReviveTotal > 0.f ? FMath::Clamp(1.f - static_cast<float>(Remaining) / AIReviveTotal, 0.f, 1.f) : 0.f;
+}
+
+float ATrainBaseHero::GetReviveAIRemaining() const
+{
+	if (!bRevivingAI || AIReviveEndTime <= 0.0 || !GetWorld())
+	{
+		return 0.f;
+	}
+	return FMath::Max(0.f, static_cast<float>(AIReviveEndTime - GetWorld()->GetTimeSeconds()));
+}
+
+void ATrainBaseHero::TickReviveAIServer(double Now)
+{
+	if (!bRevivingAI)
+	{
+		return;
+	}
+	if (IsDead() || !IsValid(AIReviveTarget) || !AIReviveTarget->IsPlayerReviveAvailable())
+	{
+		CancelReviveAI();
+		return;
+	}
+	UTrainGameData* Data = UTrainGameData::Get(this);
+	const FTrainCompanionRow* Row = Data ? Data->FindCompanion(FName(*AIReviveTarget->GetCompanionKey())) : nullptr;
+	const float Range = Row ? Row->ReviveRange : 350.f;
+	if (FVector::Dist2D(GetActorLocation(), AIReviveTarget->GetActorLocation()) > Range
+		|| FVector::Dist2D(GetActorLocation(), AIReviveStartLocation) > 60.f)
+	{
+		CancelReviveAI();
+		return;
+	}
+	if (Now >= AIReviveEndTime)
+	{
+		ATrainAICompanion* Target = AIReviveTarget;
+		bRevivingAI = false;
+		AIReviveTarget = nullptr;
+		AIReviveEndTime = -1.0;
+		AIReviveTotal = 0.f;
+		ATrainGameState* GS = GetWorld() ? GetWorld()->GetGameState<ATrainGameState>() : nullptr;
+		if (GS && GS->IsInDungeon() && !GS->IsDungeonCleared())
+		{
+			// S4 统一倒地规则：副本内救起 AI 消耗 1 次队伍共享复活，满血复活。
+			if (!GS->ConsumeDungeonRevive())
+			{
+				AddGameLog(TEXT("队伍复活次数已用完，无法救援"), FLinearColor(1.f, 0.4f, 0.3f));
+				return;
+			}
+			Target->ReviveInDungeon();
+			UE_LOG(LogTemp, Display, TEXT("[TrainDungeon] AI 救援完成：%s 救起 AI %s 剩余队伍复活=%d"), *GetHeroDisplayName().ToString(), *Target->GetCompanionDisplayName(), GS->DungeonRevivesRemaining);
+		}
+		else
+		{
+			Target->CompleteReviveFromPlayer();
+		}
+	}
+}
+
+void ATrainBaseHero::ServerTryReviveAI_Implementation()
+{
+	if (!HasAuthority() || IsDead())
+	{
+		return;
+	}
+	ATrainGameState* GS = GetWorld() ? GetWorld()->GetGameState<ATrainGameState>() : nullptr;
+	if (!GS)
+	{
+		return;
+	}
+	UTrainGameData* Data = UTrainGameData::Get(this);
+	ATrainAICompanion* Best = nullptr;
+	float BestDist = 1e9f;
+	for (ATrainAICompanion* C : GS->GetAICompanions())
+	{
+		if (!IsValid(C) || !C->IsPlayerReviveAvailable())
+		{
+			continue;
+		}
+		const FTrainCompanionRow* Row = Data ? Data->FindCompanion(FName(*C->GetCompanionKey())) : nullptr;
+		const float Range = Row ? Row->ReviveRange : 350.f;
+		const float D = FVector::Dist2D(GetActorLocation(), C->GetActorLocation());
+		if (D <= Range && D < BestDist)
+		{
+			BestDist = D;
+			Best = C;
+		}
+	}
+	if (Best)
+	{
+		TryStartReviveAI(Best);
+	}
+}
+
+void ATrainBaseHero::ResetAfterDeath()
+{
+	RestoreAtCheckpoint(SpawnLocation);
+	AddGameLog(TEXT("英雄已重置"), FLinearColor(0.8f, 0.8f, 0.8f));
+}
+
+float ATrainBaseHero::GetDownedRemaining() const
+{
+	float Delay = 15.f;
+	if (UTrainGameData* Data = UTrainGameData::Get(this))
+	{
+		Data->EnsureLoaded();
+		if (const FTrainDungeonRow* Row = Data->FindDungeon(TEXT("Dungeon_S4")))
+		{
+			Delay = FMath::Max(0.1f, Row->ReviveDelaySeconds);
+		}
+	}
+	return FMath::Max(0.f, Delay - DownedElapsed);
+}
+
+bool ATrainBaseHero::TrySelfRevive()
+{
+	if (!HasAuthority() || !IsDead() || !bDowned)
+	{
+		return false;
+	}
+	ATrainGameState* GS = GetWorld() ? GetWorld()->GetGameState<ATrainGameState>() : nullptr;
+	if (!GS || !GS->IsInDungeon() || GS->IsDungeonCleared())
+	{
+		return false;
+	}
+	if (GetDownedRemaining() > 0.f)
+	{
+		AddGameLog(FString::Printf(TEXT("自救保护中，还需 %.1fs"), GetDownedRemaining()), FLinearColor(0.85f, 0.85f, 0.85f));
+		return false;
+	}
+	if (GS->DungeonRevivesRemaining <= 0)
+	{
+		AddGameLog(TEXT("队伍复活次数已用完，无法复活"), FLinearColor(1.f, 0.4f, 0.3f));
+		return false;
+	}
+	GS->ConsumeDungeonRevive();
+	ReviveInDungeon();
+	UE_LOG(LogTemp, Display, TEXT("[TrainDungeon] 玩家自救：%s 剩余队伍复活=%d"), *GetHeroDisplayName().ToString(), GS->DungeonRevivesRemaining);
+	return true;
+}
+
+void ATrainBaseHero::ServerTrySelfRevive_Implementation()
+{
+	TrySelfRevive();
+}
+
+bool ATrainBaseHero::TryWorldRevive()
+{
+	if (!HasAuthority() || !IsDead() || bDowned)
+	{
+		return false;
+	}
+	const ATrainGameState* GS = GetWorld() ? GetWorld()->GetGameState<ATrainGameState>() : nullptr;
+	if (GS && GS->IsInDungeon())
+	{
+		return false;
+	}
+	ResetAfterDeath();
+	return true;
+}
+
+void ATrainBaseHero::ServerTryWorldRevive_Implementation()
+{
+	TryWorldRevive();
+}
+
+void ATrainBaseHero::ReviveInDungeon()
+{
+	if (!HasAuthority() || !IsDead())
+	{
+		return;
+	}
+	CancelReviveAI();
+	CancelRescueHero();
+	SetDead(false);
+	DeadEndTime = -1.0;
+	bDowned = false;
+	DownedElapsed = 0.f;
+	DownedStartTime = -1.0;
+	// S4 3.7：复活后 100% 生命、无无敌，保留技能冷却（C 区倒计时不重置）与持续增益。
+	if (UTrainAbilitySystemComponent* ASC = GetTrainASC())
+	{
+		const UTrainVitalAttributeSet* Vital = GetVitalAttributeSet();
+		const float MaxHealth = Vital ? Vital->GetMaxHealth() : 1.f;
+		ASC->SetNumericAttributeBase(UTrainVitalAttributeSet::GetHealthAttribute(), MaxHealth);
+	}
+	if (ATrainPlayerState* PS = GetPlayerState<ATrainPlayerState>())
+	{
+		PS->UpdateDowned(false, 0.f);
+	}
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->SetMovementMode(MOVE_Walking);
+	}
+	SyncSessionVitalsServer();
+	AddGameLog(FString::Printf(TEXT("%s 已复活"), *GetHeroDisplayName().ToString()), FLinearColor(0.4f, 0.9f, 0.5f));
+	UE_LOG(LogTemp, Display, TEXT("[TrainDungeon] 玩家复活：%s"), *GetHeroDisplayName().ToString());
+}
+
+void ATrainBaseHero::RestoreAtCheckpoint(const FVector& Location)
+{
+	CancelReviveAI();
+	CancelRescueHero();
+	SetDead(false);
+	DeadEndTime = -1.0;
+	LastBasicAttackTime = -1.0;
+	StaminaRegenStartTime = -1.0;
+	bDodgeAttackActive = false;
+	bDowned = false;
+	DownedElapsed = 0.f;
+	DownedStartTime = -1.0;
 
 	if (UTrainAbilitySystemComponent* ASC = GetTrainASC())
 	{
@@ -541,20 +1045,217 @@ void ATrainBaseHero::ResetAfterDeath()
 		ASC->RemoveActiveGameplayEffectBySourceEffect(UTrainInvincibleEffect::StaticClass(), nullptr);
 		ASC->RemoveActiveGameplayEffectBySourceEffect(UTrainQCooldownEffect::StaticClass(), nullptr);
 		const UTrainHeroDefinition* Def = GetHeroDefinition();
-		const float MaxHealth = Def ? Def->MaxHealth : TrainCombatConfig::HeroMaxHealth;
-		const float MaxStamina = Def ? Def->MaxStamina : TrainCombatConfig::HeroMaxStamina;
-		ASC->SetNumericAttributeBase(UTrainVitalAttributeSet::GetMaxHealthAttribute(), MaxHealth);
+		const UTrainVitalAttributeSet* Vital = GetVitalAttributeSet();
+		const float MaxHealth = (Vital && Vital->GetMaxHealth() > 0.f) ? Vital->GetMaxHealth() : (Def ? Def->MaxHealth : 1.f);
+		const float MaxStamina = Def ? Def->MaxStamina : 0.f;
 		ASC->SetNumericAttributeBase(UTrainVitalAttributeSet::GetHealthAttribute(), MaxHealth);
 		ASC->SetNumericAttributeBase(UTrainHeroAttributeSet::GetMaxStaminaAttribute(), MaxStamina);
 		ASC->SetNumericAttributeBase(UTrainHeroAttributeSet::GetStaminaAttribute(), MaxStamina);
 	}
 
-	SetActorLocationAndRotation(SpawnLocation, SpawnRotation, false, nullptr, ETeleportType::TeleportPhysics);
+	SetActorLocationAndRotation(Location, SpawnRotation, false, nullptr, ETeleportType::TeleportPhysics);
+	if (ATrainPlayerState* PS = GetPlayerState<ATrainPlayerState>())
+	{
+		PS->UpdateDowned(false, 0.f);
+	}
 	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
 		Move->SetMovementMode(MOVE_Walking);
 	}
-	AddGameLog(TEXT("英雄已重置"), FLinearColor(0.8f, 0.8f, 0.8f));
+	SyncSessionVitalsServer();
+}
+
+bool ATrainBaseHero::TryStartRescueHero(ATrainBaseHero* Target)
+{
+	if (!HasAuthority() || IsDead() || bDowned || !IsValid(Target) || Target == this)
+	{
+		return false;
+	}
+	if (!Target->IsDead() || !Target->IsDowned())
+	{
+		return false;
+	}
+	ATrainGameState* GS = GetWorld() ? GetWorld()->GetGameState<ATrainGameState>() : nullptr;
+	if (!GS || !GS->IsInDungeon() || GS->IsDungeonCleared())
+	{
+		return false;
+	}
+	if (GS->DungeonRevivesRemaining <= 0)
+	{
+		AddGameLog(TEXT("队伍复活次数已用完，无法救援"), FLinearColor(1.f, 0.4f, 0.3f));
+		return false;
+	}
+	UTrainGameData* Data = UTrainGameData::Get(this);
+	Data->EnsureLoaded();
+	const FTrainDungeonRow* Row = Data->FindDungeon(TEXT("Dungeon_S4"));
+	const float Range = 350.f;
+	const float HoldSeconds = Row ? FMath::Max(0.1f, Row->RescueHoldSeconds) : 1.5f;
+	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > Range)
+	{
+		AddGameLog(TEXT("距离太远，无法救援队友"), FLinearColor(0.8f, 0.8f, 0.8f));
+		return false;
+	}
+	if (bRescuingHero && RescueTarget.Get() == Target)
+	{
+		return true;
+	}
+	if (bRescuingHero)
+	{
+		ClearRescueState();
+	}
+	bRescuingHero = true;
+	RescueTarget = Target;
+	RescueElapsed = 0.0;
+	RescueDuration = HoldSeconds;
+	RescueProgress = 0.f;
+	if (const ATrainPlayerState* TPS = Target->GetPlayerState<ATrainPlayerState>())
+	{
+		RescueTargetSlot = TPS->GetPlayerSlot();
+	}
+	else
+	{
+		RescueTargetSlot = -1;
+	}
+	AddGameLog(FString::Printf(TEXT("正在救援 %s…"), *Target->GetHeroDisplayName().ToString()), FLinearColor(0.55f, 0.75f, 1.f));
+	UE_LOG(LogTemp, Display, TEXT("[TrainDungeon] 救援开始：%s -> %s"), *GetHeroDisplayName().ToString(), *Target->GetHeroDisplayName().ToString());
+	return true;
+}
+
+void ATrainBaseHero::ClearRescueState()
+{
+	bRescuingHero = false;
+	RescueProgress = 0.f;
+	RescueTargetSlot = -1;
+	RescueTarget = nullptr;
+	RescueElapsed = 0.0;
+}
+
+void ATrainBaseHero::CancelRescueHero()
+{
+	if (!bRescuingHero)
+	{
+		return;
+	}
+	ClearRescueState();
+}
+
+void ATrainBaseHero::TickRescueServer(float DeltaSeconds)
+{
+	if (!bRescuingHero)
+	{
+		return;
+	}
+	ATrainBaseHero* Target = RescueTarget.Get();
+	ATrainGameState* GS = GetWorld() ? GetWorld()->GetGameState<ATrainGameState>() : nullptr;
+	if (IsDead() || bDowned || !IsValid(Target) || !Target->IsDead() || !Target->IsDowned() || !GS || !GS->IsInDungeon() || GS->DungeonRevivesRemaining <= 0)
+	{
+		AddGameLog(TEXT("救援被打断"), FLinearColor(0.95f, 0.55f, 0.25f));
+		ClearRescueState();
+		return;
+	}
+	UTrainGameData* Data = UTrainGameData::Get(this);
+	Data->EnsureLoaded();
+	const FTrainDungeonRow* Row = Data->FindDungeon(TEXT("Dungeon_S4"));
+	const float Range = 350.f;
+	if (FVector::Dist2D(GetActorLocation(), Target->GetActorLocation()) > Range)
+	{
+		AddGameLog(TEXT("救援被打断"), FLinearColor(0.95f, 0.55f, 0.25f));
+		ClearRescueState();
+		return;
+	}
+	RescueElapsed += DeltaSeconds;
+	RescueProgress = FMath::Clamp(static_cast<float>(RescueElapsed / FMath::Max(0.05, static_cast<double>(RescueDuration))), 0.f, 1.f);
+	if (RescueElapsed >= RescueDuration)
+	{
+		GS->ConsumeDungeonRevive();
+		Target->ReviveInDungeon();
+		UE_LOG(LogTemp, Display, TEXT("[TrainDungeon] 救援完成：%s 救起 %s 剩余队伍复活=%d"), *GetHeroDisplayName().ToString(), *Target->GetHeroDisplayName().ToString(), GS->DungeonRevivesRemaining);
+		ClearRescueState();
+	}
+}
+
+void ATrainBaseHero::ServerTryStartRescueHero_Implementation()
+{
+	if (!HasAuthority() || IsDead() || bDowned)
+	{
+		return;
+	}
+	ATrainGameState* GS = GetWorld() ? GetWorld()->GetGameState<ATrainGameState>() : nullptr;
+	if (!GS || !GS->IsInDungeon() || GS->IsDungeonCleared())
+	{
+		return;
+	}
+	UTrainGameData* Data = UTrainGameData::Get(this);
+	Data->EnsureLoaded();
+	const FTrainDungeonRow* Row = Data->FindDungeon(TEXT("Dungeon_S4"));
+	const float Range = 350.f;
+	ATrainBaseHero* Best = nullptr;
+	float BestDist = 1e9f;
+	for (APlayerState* PSBase : GS->PlayerArray)
+	{
+		ATrainPlayerState* PS = Cast<ATrainPlayerState>(PSBase);
+		if (!PS || PS == GetPlayerState() || !PS->IsDowned())
+		{
+			continue;
+		}
+		ATrainBaseHero* Other = PS->GetPawn() ? Cast<ATrainBaseHero>(PS->GetPawn()) : nullptr;
+		if (!Other || !Other->IsDead() || !Other->IsDowned())
+		{
+			continue;
+		}
+		const float D = FVector::Dist2D(GetActorLocation(), Other->GetActorLocation());
+		if (D <= Range && D < BestDist)
+		{
+			BestDist = D;
+			Best = Other;
+		}
+	}
+	if (Best)
+	{
+		TryStartRescueHero(Best);
+	}
+}
+
+void ATrainBaseHero::ServerCancelRescueHero_Implementation()
+{
+	CancelRescueHero();
+}
+
+float ATrainBaseHero::GetRescueRemaining() const
+{
+	if (!bRescuingHero)
+	{
+		return 0.f;
+	}
+	return FMath::Max(0.f, static_cast<float>(RescueDuration) - static_cast<float>(RescueElapsed));
+}
+
+float ATrainBaseHero::GetRoleBonus(FName Stat) const
+{
+	return UTrainCombatLibrary::GetHeroRoleBonus(this, Stat);
+}
+
+float ATrainBaseHero::GetHealingPower() const
+{
+	// S5：治疗强度 = 面板（装备/强化/宝石/英勇）+ 定位加成（辅助 +0.20）。
+	const float Panel = GetHeroAttributeSet() ? FMath::Max(0.f, static_cast<float>(GetHeroAttributeSet()->GetHealingPower())) : 0.f;
+	return Panel + GetRoleBonus(TEXT("HealingPower"));
+}
+
+void ATrainBaseHero::RefreshRoleBonusServer()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	if (UTrainAbilitySystemComponent* ASC = GetTrainASC())
+	{
+		if (const UTrainHeroAttributeSet* Set = GetHeroAttributeSet())
+		{
+			// 属性保存面板值，定位加成由 GetHealingPower() 叠加（避免与成长快照 GE Override 重复/丢失）。
+			ASC->SetNumericAttributeBase(Set->GetHealingPowerAttribute(), 0.f);
+		}
+	}
 }
 
 void ATrainBaseHero::Tick(float DeltaSeconds)
@@ -571,15 +1272,33 @@ void ATrainBaseHero::TickServer(float DeltaSeconds)
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (IsDead())
 	{
-		if (DeadEndTime > 0.0 && Now >= DeadEndTime)
+		if (bDowned)
 		{
-			ResetAfterDeath();
+			DownedElapsed = DownedStartTime > 0.0 ? FMath::Max(0.f, static_cast<float>(Now - DownedStartTime)) : DownedElapsed;
+			if (ATrainPlayerState* PS = GetPlayerState<ATrainPlayerState>())
+			{
+				PS->UpdateDowned(true, DownedElapsed);
+			}
 		}
+		// S4：大世界与副本均不再自动重置（按 F 复活）。
 		return;
 	}
 	TickDodgeAttackState();
 	TickStaminaRegen(Now, DeltaSeconds);
+	TickReviveAIServer(Now);
+	TickRescueServer(DeltaSeconds);
 	UpdateTargetServer(Now);
+	SyncSessionVitalsServer();
+}
+
+void ATrainBaseHero::SyncSessionVitalsServer()
+{
+	ATrainPlayerState* PS = GetPlayerState<ATrainPlayerState>();
+	const UTrainVitalAttributeSet* Vital = GetVitalAttributeSet();
+	if (PS && Vital)
+	{
+		PS->UpdateSessionVitals(Vital->GetHealth(), Vital->GetMaxHealth(), !IsDead());
+	}
 }
 
 void ATrainBaseHero::TickDodgeAttackState()
@@ -620,21 +1339,24 @@ void ATrainBaseHero::TickStaminaRegen(double Now, float DeltaSeconds)
 	const float Stamina = HeroSet->GetStamina();
 	if (Stamina < MaxStamina && Now >= StaminaRegenStartTime)
 	{
-		const float NewStamina = FMath::Min(MaxStamina, Stamina + TrainCombatConfig::StaminaRegenPerSecond * DeltaSeconds);
+		const FTrainSkillRow* DodgeRow = FindTrainSkill(this, TEXT("Dodge"));
+		const float RegenPerSecond = DodgeRow ? DodgeRow->StaminaRegenPerSecond : 0.f;
+		const float NewStamina = FMath::Min(MaxStamina, Stamina + RegenPerSecond * DeltaSeconds);
 		ASC->SetNumericAttributeBase(UTrainHeroAttributeSet::GetStaminaAttribute(), NewStamina);
 	}
 }
 
 void ATrainBaseHero::UpdateTargetServer(double Now)
 {
+	const float LockRange = GetLockRange();
 	ATrainBaseEnemy* Best = IsValid(CurrentTarget) && CurrentTarget->IsAlive() ? CurrentTarget : nullptr;
-	if (Best && FVector::Dist(GetActorLocation(), Best->GetActorLocation()) > TrainCombatConfig::LockRange)
+	if (Best && FVector::Dist(GetActorLocation(), Best->GetActorLocation()) > LockRange)
 	{
 		Best = nullptr;
 	}
 	if (!Best)
 	{
-		float BestDistSq = TrainCombatConfig::LockRange * TrainCombatConfig::LockRange;
+		float BestDistSq = LockRange * LockRange;
 		for (TActorIterator<ATrainBaseEnemy> It(GetWorld()); It; ++It)
 		{
 			ATrainBaseEnemy* Enemy = *It;

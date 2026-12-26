@@ -1,0 +1,4 @@
+﻿CompanionId,DisplayName,HeroDefinitionId,FollowDistance,AttackRange,AttackInterval,BasicAttackSkillId,SkillSkillId,ReviveChannelSeconds,ReviveRange,ReviveHealthPercent,RespawnDelay
+Companion_Mu,阿木,Hero01,250,350,0.6,BasicAttack,QSkill,2.0,350,50,5.0
+Companion_Man,小满,Hero02,250,350,0.6,BasicAttack,QSkill,2.0,350,50,5.0
+Companion_He,小禾,Hero01,250,350,0.6,BasicAttack,QSkill,2.0,350,50,5.0

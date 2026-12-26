@@ -1,0 +1,3 @@
+﻿WeaponId,HeroId,DisplayName,MaxLevel,AttackBonusPerLevel,UpgradeGoldCost,UpgradeEssenceCost,Description
+Weapon_Hero01,Hero01,试炼短剑,2,10,100,10,Hero01 初始武器
+Weapon_Hero02,Hero02,霜纹法杖,2,10,100,10,Hero02 初始武器

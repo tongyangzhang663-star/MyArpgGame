@@ -1,4 +1,4 @@
-# Headless two-process network smoke test (listen server + ClientTravel client).
+﻿# Headless two-process network smoke test (listen server + ClientTravel client).
 # Usage: powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tools\ue\run_net_smoke.ps1
 # Starts 2 UnrealEditor-Cmd -game -nullrhi processes. Each side calls RequestExitWithStatus.
 # Timeout (170 s) kills only the processes started by this script.
@@ -17,7 +17,7 @@ foreach ($f in @($ServerLog, $ClientLog)) { if (Test-Path $f) { Remove-Item $f -
 
 $ServerUrl = '/Game/Dev/L_CombatGym?game=/Script/train.TrainNetSmokeTestGameMode?listen'
 $ClientUrl = '/Game/Dev/L_CombatGym?game=/Script/train.TrainNetSmokeTestClientGameMode'
-$CommonArgs = @('-game', '-nullrhi', '-unattended', '-nosplash', '-log', '-stdout', '-FullStdOutLogOutput')
+$CommonArgs = @('-game', '-nullrhi', '-unattended', '-nosplash', '-log', '-stdout', '-FullStdOutLogOutput', '-TrainAutoEnterPersonalWorld', '-TrainNoWorldMobs', '-TrainS1NetSmoke')
 
 function Start-TrainProcess {
     param([string]$Url, [string]$AbsLog)

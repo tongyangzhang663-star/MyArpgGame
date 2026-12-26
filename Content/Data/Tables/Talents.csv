@@ -1,0 +1,7 @@
+﻿TalentId,HeroId,FlowId,UnlockLevel,ChoiceGroup,DisplayName,Stat,Value,Description
+Talent_Hero01_Fixed,Hero01,Flow_Hero01,1,,铁心,Valor,0.03,英勇 +3%（自动）
+Talent_Hero01_ChoiceA,Hero01,Flow_Hero01,2,Choice1,锐意,CritRate,0.05,暴击率 +5%（二选一 A）
+Talent_Hero01_ChoiceB,Hero01,Flow_Hero01,2,Choice1,破锋,BreakPower,0.05,破势强度 +5%（二选一 B）
+Talent_Hero02_Fixed,Hero02,Flow_Hero02,1,,守夜,MaxHealth,80,生命上限 +80（自动）
+Talent_Hero02_ChoiceA,Hero02,Flow_Hero02,2,Choice1,寒霜共鸣,IceBonus,0.08,冰增伤 +8%（二选一 A）
+Talent_Hero02_ChoiceB,Hero02,Flow_Hero02,2,Choice1,技精,SkillDamageBonus,0.05,技能增伤 +5%（二选一 B）

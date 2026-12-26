@@ -5,10 +5,13 @@
 #include "TrainGameState.h"
 #include "TrainAttributeSet.h"
 #include "TrainPlayerController.h"
+#include "TrainPlayerState.h"
+#include "TrainProfile.h"
 #include "TrainCombatConfig.h"
 #include "AbilitySystemComponent.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "Engine/World.h"
+#include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
@@ -158,6 +161,23 @@ void ATrainSmokeTestGameMode::TickStep()
 		}
 
 		InitialHeroLocation = Hero->GetActorLocation();
+
+		// S5 3.7 回归适配：旧数值断言对应“未养成默认状态”，清空 S5 新增的初始铭文并刷新英雄快照
+		// （攻击力回到 100、暴击率 0），不改变原玩法与数值断言。
+		if (ATrainPlayerController* SmokePC = Cast<ATrainPlayerController>(GetWorld()->GetFirstPlayerController()))
+		{
+			UGameInstance* GI = GetGameInstance();
+			UTrainProfileSubsystem* Profiles = GI ? GI->GetSubsystem<UTrainProfileSubsystem>() : nullptr;
+			ATrainPlayerState* SmokePS = SmokePC->GetPlayerState<ATrainPlayerState>();
+			if (Profiles && Profiles->HasProfile() && SmokePS)
+			{
+				Profiles->GetMutableData().Runes.Reset();
+				FString Err;
+				const bool bSaved = Profiles->Save(Err);
+				Check(bSaved, FString::Printf(TEXT("S1 夹具：清空初始铭文并保存（%s）"), *Err));
+				SmokePS->SetProfileId(Profiles->GetProfileId());
+			}
+		}
 
 		Check(FMath::IsNearlyEqual(Attr->GetHealth(), TrainCombatConfig::HeroMaxHealth, 0.01f), TEXT("初始生命 1000/1000"));
 		Check(FMath::IsNearlyEqual(Attr->GetMaxHealth(), TrainCombatConfig::HeroMaxHealth, 0.01f), TEXT("初始最大生命 1000"));
@@ -634,19 +654,31 @@ void ATrainSmokeTestGameMode::TickStep()
 
 	case EStep::HeroResetWait:
 	{
-		if (Hero->IsDead())
+		// S4：大世界死亡不再 2 s 自动重置；保持死亡 2 s 后按 F 在初始出生点立即复活
+		if (Now() - StepStartTime < 2.1f)
 		{
 			return;
 		}
-		Enter(EStep::HeroResetCheck, 2.f);
+		Check(Hero->IsDead(), TEXT("大世界死亡 2.1 s 后未自动复活（S4 按 F 复活）"));
+		APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+		if (PC)
+		{
+			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Pressed, 1.f));
+			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Released, 0.f));
+		}
+		Enter(EStep::HeroResetCheck, 4.f);
 		break;
 	}
 
 	case EStep::HeroResetCheck:
 	{
+		if (Hero->IsDead())
+		{
+			return;
+		}
 		const UTrainVitalAttributeSet* Attr = Hero->GetVitalAttributeSet();
 		const UTrainHeroAttributeSet* HeroSet = Hero->GetHeroAttributeSet();
-		Check(!Hero->IsDead(), TEXT("英雄 2 s 后复活"));
+		Check(!Hero->IsDead(), TEXT("按 F 后英雄立即复活"));
 		Check(FMath::IsNearlyEqual(Attr->GetHealth(), TrainCombatConfig::HeroMaxHealth, 0.5f), TEXT("重置后满血 1000/1000"));
 		Check(FMath::IsNearlyEqual(HeroSet->GetStamina(), TrainCombatConfig::HeroMaxStamina, 0.5f), TEXT("重置后满耐力 100/100"));
 		Check(Hero->GetQCooldownRemaining() <= 0.001f, TEXT("重置后 Q 就绪"));

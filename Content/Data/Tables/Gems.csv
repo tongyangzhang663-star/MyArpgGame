@@ -1,0 +1,3 @@
+﻿GemId,DisplayName,AffixType,AffixValue,Source,Description
+Gem_Flame,炎晶,FireBonus,0.05,Chest,火增伤 +5%
+Gem_Frost,霜晶,IceBonus,0.05,Chest,冰增伤 +5%

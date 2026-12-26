@@ -4,7 +4,6 @@
 #include "Engine/DataAsset.h"
 #include "Templates/SubclassOf.h"
 #include "Abilities/GameplayAbility.h"
-#include "TrainCombatConfig.h"
 #include "TrainDataAssets.generated.h"
 
 /**
@@ -26,19 +25,22 @@ public:
 	FText DisplayName;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Hero")
-	float MaxHealth = TrainCombatConfig::HeroMaxHealth;
+	float MaxHealth = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Hero")
-	float MaxStamina = TrainCombatConfig::HeroMaxStamina;
+	float MaxStamina = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Hero")
-	float MoveSpeed = TrainCombatConfig::MoveSpeed;
+	float MoveSpeed = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Hero")
-	float CameraFOV = TrainCombatConfig::CameraFOV;
+	float CameraFOV = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Hero")
 	int32 TeamId = 0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Hero")
+	float HeroResetDelay = 2.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Hero")
 	TArray<TSubclassOf<UGameplayAbility>> DefaultAbilities;
@@ -79,7 +81,7 @@ public:
 	FText DisplayName;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Enemy")
-	float MaxHealth = 1000.f;
+	float MaxHealth = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Enemy")
 	int32 TeamId = 1;
@@ -97,7 +99,30 @@ public:
 	float AttackDamage = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Enemy")
-	float ResetDelay = TrainCombatConfig::DummyResetDelay;
+	float ResetDelay = 0.f;
+
+	// ---- S4：大世界小怪行为列（Enemies.csv） ----
+	/** Behavior：空/Dummy/Melee/Ranged/Charge。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Enemy|S4")
+	FString Behavior;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Enemy|S4")
+	float MoveSpeed = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Enemy|S4")
+	float AggroRange = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Enemy|S4")
+	float RespawnDelay = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Enemy|S4")
+	float ProjectileSpeed = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Enemy|S4")
+	float ChargeDistance = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Enemy|S4")
+	float ChargeSpeed = 0.f;
 };
 
 UCLASS()
@@ -122,4 +147,23 @@ class TRAIN_API UTrainBossDefinition : public UTrainEnemyDefinition
 	GENERATED_BODY()
 public:
 	UTrainBossDefinition();
+
+	// ---- S4：Boss 定义（Bosses.csv） ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Boss")
+	float Toughness = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Boss")
+	float BreakDuration = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Boss")
+	float BreakDamageBonus = 0.2f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Boss")
+	int32 PhaseCount = 1;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Boss")
+	float TimeLimitSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Train|Boss")
+	TArray<FName> SkillIds;
 };

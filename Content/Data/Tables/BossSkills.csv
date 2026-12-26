@@ -1,0 +1,7 @@
+﻿SkillId,OwnerEnemyId,DisplayName,Pattern,CooldownSeconds,TelegraphSeconds,Damage,Range,Radius,ConeAngleDegrees,ProjectileSpeed,Description
+Boss1_Slam,Boss_1,裂地重击,Circle,6,1.2,120,0,350,0,0,自身中心范围重击
+Boss1_Charge,Boss_1,震波冲撞,Line,10,1.0,100,800,120,0,0,直线冲撞（Radius 为半宽）
+Boss1_Quake,Boss_1,落石,Circle,12,1.5,90,1200,250,0,0,目标位置落石范围
+Boss2_Bolt,Boss_2,暗影弹,Projectile,4,0.8,80,1200,60,0,900,直线暗影投射物
+Boss2_Breath,Boss_2,暗影吐息,Cone,10,1.2,110,700,0,60,0,锥形吐息
+Boss2_Nova,Boss_2,暗影新星,Circle,15,1.5,150,0,450,0,0,自身中心新星

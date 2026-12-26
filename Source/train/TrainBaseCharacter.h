@@ -50,6 +50,9 @@ public:
 	/** 服务器：闪避成功通知（由攻击结算管线统一调用）。 */
 	virtual void NotifyDodgeSuccess() {}
 
+	/** 服务器：受到有效伤害后通知（如玩家复活 AI 读条被打断）。 */
+	virtual void OnDamaged(float Amount) {}
+
 protected:
 	void SetDead(bool bNewDead);
 	void SyncDeadTag();

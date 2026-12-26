@@ -2,11 +2,12 @@
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
 #include "TrainAbilities.h"
+#include "TrainAbilitySystemComponent.h"
 #include "TrainAttributeSet.h"
 #include "TrainBaseHero.h"
-#include "TrainCombatConfig.h"
 #include "TrainCombatLibrary.h"
 #include "TrainDataAssets.h"
+#include "TrainGameData.h"
 #include "TrainGameplayTags.h"
 
 ATrainDummy::ATrainDummy()
@@ -30,7 +31,7 @@ void ATrainDummy::Tick(float DeltaSeconds)
 void ATrainDummy::DrawWindupCircle() const
 {
 	const UTrainEnemyDefinition* Def = GetEnemyDefinition();
-	const float AttackRange = Def ? Def->AttackRange : TrainCombatConfig::DummyAttackRange;
+	const float AttackRange = Def ? Def->AttackRange : 0.f;
 	if (IsWindingUp() && !IsDead())
 	{
 		DrawDebugCircle(GetWorld(), GetActorLocation() - FVector(0.f, 0.f, 90.f),
@@ -44,9 +45,9 @@ void ATrainDummy::TickBehavior(float DeltaSeconds)
 	const float Now = GetWorld()->GetTimeSeconds();
 	UWorld* World = GetWorld();
 	const UTrainEnemyDefinition* Def = GetEnemyDefinition();
-	const float AttackRange = Def ? Def->AttackRange : TrainCombatConfig::DummyAttackRange;
-	const float AttackInterval = Def ? Def->AttackInterval : TrainCombatConfig::DummyAttackInterval;
-	const float Windup = Def ? Def->AttackWindup : TrainCombatConfig::DummyWindup;
+	const float AttackRange = Def ? Def->AttackRange : 0.f;
+	const float AttackInterval = Def ? Def->AttackInterval : 0.f;
+	const float Windup = Def ? Def->AttackWindup : 0.f;
 
 	if (IsWindingUp())
 	{
@@ -98,7 +99,7 @@ void ATrainDummy::ResolveSweep()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
 	const UTrainEnemyDefinition* Def = GetEnemyDefinition();
-	const float AttackRange = Def ? Def->AttackRange : TrainCombatConfig::DummyAttackRange;
+	const float AttackRange = Def ? Def->AttackRange : 0.f;
 
 	TArray<ATrainBaseHero*> Heroes;
 	for (TActorIterator<ATrainBaseHero> It(GetWorld()); It; ++It)
@@ -139,6 +140,6 @@ void ATrainDummy::ApplyDamageToHero(ATrainBaseHero* Hero)
 	}
 
 	const UTrainEnemyDefinition* Def = GetEnemyDefinition();
-	const float Damage = Def ? Def->AttackDamage : TrainCombatConfig::DummyAttackDamage;
+	const float Damage = Def ? Def->AttackDamage : 0.f;
 	UTrainCombatLibrary::ApplyDamage(GetTrainASC(), Hero->GetTrainASC(), Damage, TrainGameplayTags::Damage_Enemy_Basic);
 }

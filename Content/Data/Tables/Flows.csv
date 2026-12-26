@@ -1,0 +1,5 @@
+FlowRowId,FlowId,HeroId,Level,GoldCost,EssenceCost,MaterialId,MaterialCount,UnlockNodeId,StatBonus,Description
+Flow_Hero01_Lv1,Flow_Hero01,Hero01,1,100,10,TrainingShard,2,Talent_Hero01_Fixed,Attack:5,流脉 Lv1：攻击 +5，解锁固定天赋
+Flow_Hero01_Lv2,Flow_Hero01,Hero01,2,150,20,TrainingShard,3,Talent_Hero01_ChoiceA,MaxHealth:100,流脉 Lv2：生命上限 +100，解锁二选一天赋
+Flow_Hero02_Lv1,Flow_Hero02,Hero02,1,100,10,TrainingShard,2,Talent_Hero02_Fixed,Attack:5,流脉 Lv1：攻击 +5，解锁固定天赋
+Flow_Hero02_Lv2,Flow_Hero02,Hero02,2,150,20,TrainingShard,3,Talent_Hero02_ChoiceA,MaxHealth:100,流脉 Lv2：生命上限 +100，解锁二选一天赋

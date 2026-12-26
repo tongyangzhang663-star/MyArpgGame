@@ -1,0 +1,6 @@
+﻿EnemyId,DisplayName,MaxHealth,TeamId,AttackRange,AttackInterval,AttackWindup,AttackDamage,ResetDelay,Behavior,MoveSpeed,AggroRange,RespawnDelay,ProjectileSpeed,ChargeDistance,ChargeSpeed,Description
+TrainingDummy,训练假人,10000,1,300,5,1.0,50,2,Dummy,0,0,0,0,0,0,
+Mob,小怪,1000,1,0,0,0,0,2,,0,0,0,0,0,0,占位不生成
+Mob_Melee,近战小怪,600,1,180,2.0,0.6,60,8,Melee,380,1100,8,0,0,0,
+Mob_Ranged,远程小怪,450,1,900,2.6,0.8,45,8,Ranged,320,1300,8,1200,0,0,远程投射物
+Mob_Charge,突进小怪,700,1,700,4.0,0.9,80,8,Charge,360,1200,8,0,600,1100,蓄力直线突进

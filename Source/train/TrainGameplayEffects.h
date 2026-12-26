@@ -48,3 +48,15 @@ class TRAIN_API UTrainInvincibleEffect : public UGameplayEffect
 public:
 	UTrainInvincibleEffect();
 };
+
+/**
+ * S5 养成属性聚合 GE：Infinite，19 项面板属性全部以 Override + SetByCaller 应用（DataName = 属性 id）。
+ * 由 ATrainPlayerState::SetGrowthSnapshotServer 统一施加/刷新；不直接散写属性。
+ */
+UCLASS()
+class TRAIN_API UTrainGrowthStatsEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+public:
+	UTrainGrowthStatsEffect();
+};

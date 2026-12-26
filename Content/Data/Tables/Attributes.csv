@@ -1,0 +1,20 @@
+﻿AttributeId,DisplayName,DefaultValue,Min,Max,Description
+MaxHealth,生命值,1000,0,100000,生命上限
+Attack,攻击力,100,0,100000,基础攻击力
+Defense,防御力,0,0,10000,玩家承伤减伤率 = 防御/(防御+500)
+CritRate,暴击率,0,0,1,暴击率上限 1.0
+CritDamage,暴击伤害,0,0,10,暴击乘区 = 1 + 暴击伤害
+PhysicalBonus,物理增伤,0,0,10,普攻/闪避攻击所用元素增伤
+FireBonus,火增伤,0,0,10,QSkill 所用元素增伤
+IceBonus,冰增伤,0,0,10,DodgeAttack 所用元素增伤
+LightningBonus,雷增伤,0,0,10,预留
+FollowUpRate,追击率,0,0,1,普攻类型命中时判定
+Valor,英勇,0,0,10,进入基础输出第一括号
+BasicAttackBonus,普攻增伤,0,0,10,普攻类型技能增伤
+SkillDamageBonus,技能增伤,0,0,10,主动技能增伤
+UltimateDamageBonus,终极增伤,0,0,10,预留
+AllDamageBonus,通用增伤,0,0,10,全部伤害类型通用增伤
+BreakEfficiency,破势效率,0,0,10,与对抗定位 +0.20 相加后进入削韧乘数
+BreakPower,破势强度,0,0,10,与强攻定位 +0.15 相加后进入 Boss 虚弱承伤乘区
+CooldownReduction,冷却缩减,0,0,0.5,上限 0.5
+HealingPower,治疗强度,0,0,10,与辅助定位 +0.20 相加；S5 仅面板/接口

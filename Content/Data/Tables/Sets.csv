@@ -1,0 +1,3 @@
+﻿SetId,DisplayName,PieceCount,Threshold2,Effect2,Threshold4,Effect4,Description
+Set_Flame,炽焰,5,2,Attack:12,4,FireBonus:0.10;CritDamage:0.15,攻击流派：火增伤与暴击伤害
+Set_Frost,霜誓,5,2,Defense:15,4,MaxHealth:150;BreakEfficiency:0.10,生存流派：生命、防御与破势效率

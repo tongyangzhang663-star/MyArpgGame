@@ -65,21 +65,41 @@ def inline(text: str) -> str:
     return text
 
 
+TABLE_WIDTH_WEIGHTS = {
+    ("对象", "数量", "S2 形态", "通过标准"): [13, 8, 42, 37],
+    ("编号", "表（文件名）", "关键字段", "S2 行与初始值"): [8, 15, 37, 40],
+    ("文件", "路径（相对项目 Saved 目录）", "说明"): [10, 38, 52],
+    ("分区", "位置", "显示内容", "S2 约定"): [8, 12, 38, 42],
+    ("编号", "操作", "通过标准"): [10, 32, 58],
+    ("对象", "数量", "S3 形态", "通过标准"): [16, 8, 38, 38],
+    ("分区", "位置", "显示内容", "S3 约定"): [10, 10, 36, 44],
+    ("字段", "含义", "默认值（阿木/小满/小禾）"): [22, 38, 40],
+}
+
+
 def make_table(rows, base_dir: Path):
     ncols = max(len(r) for r in rows)
     rows = [r + [""] * (ncols - len(r)) for r in rows]
     header, body = rows[0], rows[1:]
 
-    weights = []
-    for c in range(ncols):
-        longest = max(len(re.sub(r"[`*]", "", r[c])) for r in rows)
-        avg = sum(len(re.sub(r"[`*]", "", r[c])) for r in rows) / max(1, len(rows))
-        weights.append(max(4.0, (longest * 0.55 + avg * 0.45)))
-    total = sum(weights)
-    min_w = 1.15 * cm
-    widths = [max(min_w, CONTENT_W * w / total) for w in weights]
-    scale = CONTENT_W / sum(widths)
-    widths = [w * scale for w in widths]
+    def clean(cell: str):
+        return re.sub(r"[`*]", "", cell).strip()
+
+    preset = TABLE_WIDTH_WEIGHTS.get(tuple(clean(h) for h in header))
+    if preset and len(preset) == ncols:
+        total = sum(preset)
+        widths = [CONTENT_W * w / total for w in preset]
+    else:
+        weights = []
+        for c in range(ncols):
+            longest = max(len(re.sub(r"[`*]", "", r[c])) for r in rows)
+            avg = sum(len(re.sub(r"[`*]", "", r[c])) for r in rows) / max(1, len(rows))
+            weights.append(max(4.0, (longest * 0.55 + avg * 0.45)))
+        total = sum(weights)
+        min_w = 1.15 * cm
+        widths = [max(min_w, CONTENT_W * w / total) for w in weights]
+        scale = CONTENT_W / sum(widths)
+        widths = [w * scale for w in widths]
 
     data = [[Paragraph(inline(c), STYLE_TABLE_HEAD) for c in header]]
     for r in body:

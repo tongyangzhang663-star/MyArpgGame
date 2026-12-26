@@ -20,7 +20,10 @@ public class train : ModuleRules
 			"GameplayTasks",
 			"AIModule",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"Json",
+			"JsonUtilities",
+			"Sockets"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {  });
