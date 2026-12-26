@@ -1,4 +1,4 @@
-﻿DropId,SourceType,SourceId,ItemType,ItemId,MinCount,MaxCount,Weight,DropChance,Description
+DropId,SourceType,SourceId,ItemType,ItemId,MinCount,MaxCount,Weight,DropChance,Description
 Chest_S4_Equip1,Chest,Dungeon_S4,Equipment,SetEquip,1,1,1,1.0,第 1 件随机套装装备
 Chest_S4_Equip2,Chest,Dungeon_S4,Equipment,SetEquip,1,1,1,1.0,第 2 件随机套装装备
 Chest_S4_Gem,Chest,Dungeon_S4,Gem,SetGem,1,1,1,1.0,随机 1 颗宝石（炎晶/霜晶等概率）
@@ -6,3 +6,11 @@ Chest_S4_Gold,Chest,Dungeon_S4,Currency,Gold,80,120,1,1.0,金币
 Chest_S4_Essence,Chest,Dungeon_S4,Currency,Essence,10,20,1,1.0,精华
 Chest_S4_MatA,Chest,Dungeon_S4,Material,TrainingShard,1,2,1,1.0,训练碎片
 Chest_S4_MatB,Chest,Dungeon_S4,Material,EssenceShard,1,1,1,0.5,精华碎片
+WorldKill_Melee_Gold,WorldKill,Mob_Melee,Currency,Gold,8,14,1,1.0,近战小怪金币
+WorldKill_Melee_TrainingShard,WorldKill,Mob_Melee,Material,TrainingShard,1,1,2,0.6,近战小怪训练碎片
+WorldKill_Ranged_Gold,WorldKill,Mob_Ranged,Currency,Gold,6,10,1,1.0,远程小怪金币
+WorldKill_Ranged_EssenceShard,WorldKill,Mob_Ranged,Material,EssenceShard,1,1,3,0.25,远程小怪精华碎片
+WorldKill_Ranged_Gem,WorldKill,Mob_Ranged,Gem,SetGem,1,1,4,0.08,远程小怪小概率宝石
+WorldKill_Charge_Gold,WorldKill,Mob_Charge,Currency,Gold,12,18,1,1.0,突进小怪金币
+WorldKill_Charge_TrainingShard,WorldKill,Mob_Charge,Material,TrainingShard,1,2,2,0.8,突进小怪训练碎片
+WorldKill_Charge_EssenceShard,WorldKill,Mob_Charge,Material,EssenceShard,1,1,3,0.10,突进小怪小概率精华碎片

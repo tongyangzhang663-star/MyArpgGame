@@ -215,7 +215,7 @@ void ATrainS3TestGameMode::Stage0_Sync()
 	}
 
 	// ---- 1) Companions.csv 第 13 张表 ----
-	Check(Data->IsDataValid(), TEXT("18 张数据表加载校验通过"));
+	Check(Data->IsDataValid(), TEXT("19 张数据表加载校验通过"));
 	Check(Data->FindTable(TEXT("Companions")) != nullptr, TEXT("Companions 表存在"));
 	const TArray<FName> CompanionIds = Data->GetCompanionIds();
 	Check(CompanionIds.Num() == 3, FString::Printf(TEXT("Companions 默认 3 行（实际 %d）"), CompanionIds.Num()));

@@ -307,6 +307,13 @@ bool UTrainCombatLibrary::ApplyDamage(UAbilitySystemComponent* SourceASC, UAbili
 				{
 					GS->RecordDummyKill();
 				}
+				// S6：记录致死来源是否为玩家英雄（非玩家伤害会覆盖为空，避免陈旧归属）。
+				if (ATrainBaseEnemy* EnemyChar = Cast<ATrainBaseEnemy>(TargetChar))
+				{
+					const FString KillerProfileId = (SourceHero && SourcePS && !SourcePS->GetProfileId().IsEmpty())
+						? SourcePS->GetProfileId() : FString();
+					EnemyChar->SetPendingKillProfileId(KillerProfileId);
+				}
 				TargetChar->HandleDeath();
 			}
 		}

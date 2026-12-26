@@ -61,13 +61,13 @@ def world_drop():
     c.text((76, 160), "队伍（房主世界）", 14.5, ORANGE, True)
     c.text((76, 190), "Hero01 · 生命 1170/1190", 12.5, NAVY, True)
     c.bar(76, 214, 230, 8, 0.98, HP)
-    c.text((76, 236), "击杀者：你（本机 ProfileId）", 11.5, INK)
-    c.text((76, 260), "AI 队友击杀 → 不掉落", 11.5, GRAY)
+    c.text((76, 236), "在场真人玩家：全体各得一份掉落", 11.5, INK)
+    c.text((76, 260), "AI 队友击杀 → 不掉落；离线不补发", 11, GRAY)
 
     # scene placeholder
     c.dashed_rect((360, 170, 1020, 470), color="#9AA7B8", width=2)
     c.text((690, 280), "灰盒大世界 L_CombatGym", 20, GRAY, True, "mm")
-    c.text((690, 314), "小怪死亡 → 奖励直接进入击杀者本地档案", 14, NAVY, False, "mm")
+    c.text((690, 314), "小怪死亡 → 世界内所有真人玩家各自获得一份奖励并入本地档案", 13, NAVY, False, "mm")
     c.text((690, 346), "不生成地面掉落物实体 · 无需靠近或按键拾取", 13.5, GRAY, False, "mm")
     c.text((690, 392), "训练假人 / 副本内小怪与 Boss 不掉落", 12.5, RED, True, "mm")
 
@@ -257,14 +257,14 @@ def drop_overflow_mail():
     c.rr((890, 262, 1450, 338), 8, "#FDECEC", "#E3B4B4", 1)
     c.text((904, 274), "存档失败：无法写入临时文件", 14, RED, True)
     c.text((904, 304), "整次回滚：不发放、不写邮件、不改档案", 11.5, INK)
-    wrap_text(c, (890, 356), "联机房主世界：房主服务器掷掉落并把结果发给击杀者客户端；客户端应用到自己的本地档案并回报；重复事件 ID 忽略；断线不补发。", 11, GRAY, False, max_width=560, line_gap=16)
+    wrap_text(c, (890, 356), "联机房主世界：房主服务器为世界内每名真人玩家各掷一份掉落并分别发给各自客户端；各客户端应用到自己的本地档案并回报；重复事件 ID 忽略；断线不补发；AI 队友无奖励。", 11, GRAY, False, max_width=560, line_gap=16)
 
     # right bottom: apply flow
     c.rr((870, 450, 1470, 830), 10, PANEL, LINE, 1)
     c.text((890, 462), "自动拾取流程（个人世界 / 房主世界）", 17, ORANGE, True)
     steps = [
         "1. 大世界小怪被真人击杀（副本/假人/AI 击杀不触发）",
-        "2. 房主服务器按 Drops.csv WorldKill 行掷点",
+        "2. 房主服务器按 Drops.csv WorldKill 行为每名真人玩家各掷一份",
         "3. 货币/材料直接入档；装备/宝石入背包或溢出邮件",
         "4. 背包与邮件均满 → 整次回滚并提示",
         "5. 存档失败 → 整次回滚并提示「存档失败：…」",

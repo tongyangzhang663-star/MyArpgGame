@@ -121,7 +121,7 @@ int32 STrainHUDWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		const int32 Fps = FMath::RoundToInt(1.f / FMath::Max(World->GetDeltaSeconds(), 0.0001f));
 		const bool bInDungeonMap = World->GetMapName().Contains(TEXT("L_CombatDungeon"));
 		Box(Layer, 16.f, 14.f, 330.f, 44.f, PanelBg);
-		Text(Layer + 1, 26.f, 19.f, FString::Printf(TEXT("构建 demo-s5 · %s"), bInDungeonMap ? TEXT("L_CombatDungeon") : TEXT("L_CombatGym")), 14, TextWhite);
+		Text(Layer + 1, 26.f, 19.f, FString::Printf(TEXT("构建 demo-s6 · %s"), bInDungeonMap ? TEXT("L_CombatDungeon") : TEXT("L_CombatGym")), 14, TextWhite);
 		Text(Layer + 1, 26.f, 38.f, FString::Printf(TEXT("FPS %d · 帧时间 %.1f ms · 每客户端一份 HUD"), Fps, World->GetDeltaSeconds() * 1000.f), 10, TextDim);
 		Layer += 2;
 	}

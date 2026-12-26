@@ -94,6 +94,10 @@ namespace TrainGrowth
 	TRAIN_API bool UpgradeFlow(UTrainProfileSubsystem* Profile, FString& OutMessage);
 	TRAIN_API bool SelectTalent(UTrainProfileSubsystem* Profile, const FString& Choice, FString& OutMessage);
 	TRAIN_API bool GrantS5Kit(UTrainProfileSubsystem* Profile, FString& OutMessage);
+	/** S6：合成（消耗输入/金币/精华，产出装备或宝石实例入背包；失败不改档）。 */
+	TRAIN_API bool Synthesize(UTrainProfileSubsystem* Profile, const FString& RecipeId, FString& OutMessage);
+	/** S6：合成可用性与首要禁用原因（界面用；不读写档案）。 */
+	TRAIN_API bool CanSynthesize(const FTrainProfileData& Data, const UTrainGameData* GameData, const FString& RecipeId, FString& OutReason);
 
 	/** S5 联机：养成操作名白名单（供房主端校验客户端请求）。 */
 	TRAIN_API bool IsKnownGrowthOp(const FString& Op);

@@ -51,6 +51,10 @@ public:
 	void SetSpawnDelay(float InSeconds) { SpawnDelayRemaining = FMath::Max(0.f, InSeconds); }
 	float GetSpawnDelayRemaining() const { return SpawnDelayRemaining; }
 
+	/** S6：最后一次对本次存活造成伤害的玩家英雄档案（非玩家来源为空；死亡/重置后清空）。 */
+	void SetPendingKillProfileId(const FString& InProfileId) { PendingKillProfileId = InProfileId; }
+	const FString& GetPendingKillProfileId() const { return PendingKillProfileId; }
+
 	// 统一战斗管线回调
 	virtual void HandleDeath() override;
 
@@ -68,6 +72,8 @@ protected:
 	bool bDungeonEnemy = false;
 	float SpawnDelayRemaining = 0.f;
 	FName EnemyIdOverride = NAME_None;
+	/** S6：最近一次来自玩家英雄的伤害来源档案（大世界小怪被击杀时用于判定有效击杀）。 */
+	FString PendingKillProfileId;
 
 	UPROPERTY(VisibleAnywhere, Category = "Train|Enemy")
 	TObjectPtr<UTrainAbilitySystemComponent> AbilitySystemComponent;

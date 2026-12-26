@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "TrainPlayerState.h"
+#include "TrainDrop.h"
 #include "TrainPlayerController.generated.h"
 
 class STrainHUDWidget;
@@ -93,10 +94,18 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerReportChestResult(bool bSuccess, const FString& Message);
 
+	/** S6：客户端上报本地大世界击杀掉落入档结果。 */
+	UFUNCTION(Server, Reliable)
+	void ServerReportWorldKillRewardResult(const FString& EventId, bool bSuccess, const FString& Message);
+
 	// ---- S4：服务器 → 客户端 ----
 	/** 请客户端在本地档案上应用开箱奖励并上报结果。 */
 	UFUNCTION(Client, Reliable)
 	void ClientApplyChestReward();
+
+	/** S6：服务器把该玩家独立掷点的大世界击杀掉落奖励发到客户端本地入档。 */
+	UFUNCTION(Client, Reliable)
+	void ClientApplyWorldKillReward(const FTrainWorldKillReward& Reward);
 
 	/** 显示确认弹窗（Action："Abandon"=放弃副本，"Exit"=退出副本）。 */
 	UFUNCTION(Client, Reliable)

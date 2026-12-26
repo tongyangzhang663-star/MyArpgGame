@@ -617,3 +617,49 @@ struct FTrainGameRuleRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
 	FString Description;
 };
+
+/** S6 新增第 19 张表 Recipes：装备/宝石合成配方。 */
+USTRUCT()
+struct FTrainRecipeRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	FString DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	FString OutputKind;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	FString OutputId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	int32 OutputCount = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	int32 GloryLevel = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	int32 AffixLevel = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	FString Input1Id;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	int32 Input1Count = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	FString Input2Id;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	int32 Input2Count = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	int32 GoldCost = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	int32 EssenceCost = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Train")
+	FString Description;
+};

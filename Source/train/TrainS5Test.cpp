@@ -298,12 +298,12 @@ void UTrainS5TestSubsystem::RunCoreAndGrowthChecks(UWorld* World, ATrainPlayerCo
 	};
 
 	// =====================================================================
-	// A. 数据表 18 表 / 86 行 与 S5 表关键数据
+	// A. 数据表 19 表 / 98 行 与 S5 表关键数据
 	// =====================================================================
 	Check(Data->IsDataValid(), TEXT("数据表：IsDataValid"));
 	Check(Data->GetLoadErrors().Num() == 0, FString::Printf(TEXT("数据表：0 条加载错误（实际 %d）"), Data->GetLoadErrors().Num()));
 	Check(Data->GetLoadWarnings().Num() == 0, FString::Printf(TEXT("数据表：0 条加载警告（实际 %d）"), Data->GetLoadWarnings().Num()));
-	Check(Data->GetTotalRowCount() == 86, FString::Printf(TEXT("数据表：总行数 86（实际 %d）"), Data->GetTotalRowCount()));
+	Check(Data->GetTotalRowCount() == 98, FString::Printf(TEXT("数据表：总行数 98（实际 %d）"), Data->GetTotalRowCount()));
 
 	{
 		struct FTableExpect
@@ -313,8 +313,9 @@ void UTrainS5TestSubsystem::RunCoreAndGrowthChecks(UWorld* World, ATrainPlayerCo
 		};
 		const FTableExpect TableExpects[] = {
 			{TEXT("Attributes"), 19}, {TEXT("BossSkills"), 6}, {TEXT("Bosses"), 2}, {TEXT("Companions"), 3},
-			{TEXT("Drops"), 7}, {TEXT("Dungeons"), 1}, {TEXT("Enemies"), 5}, {TEXT("Equipment"), 10},
+			{TEXT("Drops"), 15}, {TEXT("Dungeons"), 1}, {TEXT("Enemies"), 5}, {TEXT("Equipment"), 10},
 			{TEXT("Flows"), 4}, {TEXT("GameRules"), 5}, {TEXT("Gems"), 2}, {TEXT("Heroes"), 2},
+			{TEXT("Recipes"), 4},
 			{TEXT("Roles"), 3}, {TEXT("Runes"), 3}, {TEXT("Sets"), 2}, {TEXT("Skills"), 4},
 			{TEXT("Talents"), 6}, {TEXT("Weapons"), 2},
 		};
@@ -334,7 +335,7 @@ void UTrainS5TestSubsystem::RunCoreAndGrowthChecks(UWorld* World, ATrainPlayerCo
 		}
 		if (bAllCountsOk)
 		{
-			Check(true, TEXT("数据表：18 张表行数全部符合（Attributes 19 ... Weapons 2）"));
+			Check(true, TEXT("数据表：19 张表行数全部符合（Attributes 19 ... Recipes 4 ... Weapons 2）"));
 		}
 		else
 		{

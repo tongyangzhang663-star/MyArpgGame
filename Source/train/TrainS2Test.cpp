@@ -27,7 +27,7 @@
 static const TCHAR* GAllTables[] = {
 	TEXT("Heroes"), TEXT("Skills"), TEXT("Attributes"), TEXT("Roles"), TEXT("Enemies"), TEXT("Bosses"),
 	TEXT("BossSkills"), TEXT("Dungeons"), TEXT("Equipment"), TEXT("Sets"), TEXT("Gems"), TEXT("Runes"), TEXT("Drops"), TEXT("Flows"), TEXT("Companions"),
-	TEXT("Weapons"), TEXT("Talents"), TEXT("GameRules"),
+	TEXT("Weapons"), TEXT("Talents"), TEXT("GameRules"), TEXT("Recipes"),
 };
 
 ATrainS2TestGameMode::ATrainS2TestGameMode()
@@ -138,7 +138,7 @@ void ATrainS2TestGameMode::TestDataTables()
 		return;
 	}
 	Data->EnsureLoaded();
-	Check(Data->IsDataValid(), TEXT("18 张数据表加载且校验通过"));
+	Check(Data->IsDataValid(), TEXT("19 张数据表加载且校验通过"));
 	if (!Data->IsDataValid())
 	{
 		for (const FString& E : Data->GetLoadErrors())
@@ -149,7 +149,7 @@ void ATrainS2TestGameMode::TestDataTables()
 	}
 	Check(Data->GetLoadErrors().Num() == 0, TEXT("数据校验错误列表为空"));
 	Check(Data->GetLoadWarnings().Num() == 0, TEXT("数据校验警告列表为空"));
-	Check(Data->GetTotalRowCount() == 86, FString::Printf(TEXT("18 表合计 86 行（实际 %d）"), Data->GetTotalRowCount()));
+	Check(Data->GetTotalRowCount() == 98, FString::Printf(TEXT("19 表合计 98 行（实际 %d）"), Data->GetTotalRowCount()));
 
 	for (const TCHAR* TableName : GAllTables)
 	{
@@ -189,7 +189,7 @@ void ATrainS2TestGameMode::TestDataTables()
 	}
 	if (UDataTable* Drops = Data->FindTable(TEXT("Drops")))
 	{
-		Check(Drops->GetRowNames().Num() == 7, TEXT("Drops 7 行（宝箱）"));
+		Check(Drops->GetRowNames().Num() == 15, TEXT("Drops 15 行（宝箱 7 + WorldKill 8）"));
 	}
 	{
 		struct FExpectedRow { const TCHAR* Name; int32 Rows; };
@@ -438,7 +438,7 @@ void ATrainS2TestGameMode::TestDataValidation()
 	// 恢复正式数据目录
 	IFileManager::Get().DeleteDirectory(*TempTablesDir, false, true);
 	Check(Data->Reload() && Data->IsDataValid(), TEXT("注入测试后重新加载正式数据恢复有效"));
-	Check(Data->GetTotalRowCount() == 86, TEXT("恢复后数据仍为 18 表 86 行"));
+	Check(Data->GetTotalRowCount() == 98, TEXT("恢复后数据仍为 19 表 98 行"));
 }
 
 void ATrainS2TestGameMode::TestProfiles()

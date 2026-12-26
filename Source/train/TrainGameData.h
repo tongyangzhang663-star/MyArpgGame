@@ -71,6 +71,10 @@ public:
 	const FTrainTalentRow* FindTalent(FName TalentId) const { return FindRow<FTrainTalentRow>(TEXT("Talents"), TalentId); }
 	const FTrainGameRuleRow* FindGameRule(FName RuleId) const { return FindRow<FTrainGameRuleRow>(TEXT("GameRules"), RuleId); }
 
+	/** S6 查询接口。 */
+	const FTrainRecipeRow* FindRecipe(FName RecipeId) const { return FindRow<FTrainRecipeRow>(TEXT("Recipes"), RecipeId); }
+	TArray<FName> GetRecipeIds() const;
+
 	/** 按 FlowId + Level 查找流脉行（遍历 Flows 表）。 */
 	const FTrainFlowRow* FindFlowLevel(FName FlowId, int32 Level) const;
 	/** 该流脉的最大等级（无行返回 0）。 */

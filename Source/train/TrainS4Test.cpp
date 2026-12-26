@@ -199,7 +199,7 @@ void UTrainS4TestSubsystem::RunDataAndWorldChecks(UWorld* World, ATrainPlayerCon
 	Check(Data->IsDataValid(), TEXT("数据：IsDataValid=true"));
 	Check(Data->GetLoadErrors().Num() == 0, FString::Printf(TEXT("数据：加载错误 0 条（实际 %d）"), Data->GetLoadErrors().Num()));
 	Check(Data->GetLoadWarnings().Num() == 0, FString::Printf(TEXT("数据：加载警告 0 条（实际 %d）"), Data->GetLoadWarnings().Num()));
-	Check(Data->GetTotalRowCount() == 86, FString::Printf(TEXT("数据：18 张表共 86 行（实际 %d）"), Data->GetTotalRowCount()));
+	Check(Data->GetTotalRowCount() == 98, FString::Printf(TEXT("数据：19 张表共 98 行（实际 %d）"), Data->GetTotalRowCount()));
 	Check(Data->GetHeroIds().Num() == 2 && Data->GetSkillIds().Num() == 4 && Data->GetEnemyIds().Num() == 5 && Data->GetBossIds().Num() == 2
 		&& Data->GetBossSkillIds().Num() == 6 && Data->GetDungeonIds().Num() == 1 && Data->GetCompanionIds().Num() == 3, TEXT("数据：基础表行数（2/4/5/2/6/1/3）"));
 	const FTrainRoleRow* RAssault = Data->FindRole(FName(TEXT("Assault")));
@@ -246,8 +246,8 @@ void UTrainS4TestSubsystem::RunDataAndWorldChecks(UWorld* World, ATrainPlayerCon
 		&& DEssence && DEssence->ItemId == TEXT("Essence") && DEssence->MinCount == 10 && DEssence->MaxCount == 20, TEXT("Drops：Chest_S4_Gem/Gold(80-120)/Essence(10-20)"));
 	Check(DMatA && DMatA->ItemId == TEXT("TrainingShard") && DMatA->MinCount == 1 && DMatA->MaxCount == 2 && FMath::IsNearlyEqual(DMatA->DropChance, 1.0f, 0.001f)
 		&& DMatB && DMatB->ItemId == TEXT("EssenceShard") && DMatB->MaxCount == 1 && FMath::IsNearlyEqual(DMatB->DropChance, 0.5f, 0.001f), TEXT("Drops：Chest_S4_MatA 1-2/1.0、MatB 1/0.5"));
-	Check(Data->GetRowNamesOf(TEXT("Drops")).Num() == 7 && DEquip1 && DEquip2 && DGem && DGold && DEssence && DMatA && DMatB,
-		FString::Printf(TEXT("Drops：Dungeon_S4 宝箱 7 行（实际 %d）"), Data->GetRowNamesOf(TEXT("Drops")).Num()));
+	Check(Data->GetRowNamesOf(TEXT("Drops")).Num() == 15 && DEquip1 && DEquip2 && DGem && DGold && DEssence && DMatA && DMatB,
+		FString::Printf(TEXT("Drops：宝箱 7 行 + WorldKill 8 行（实际 %d）"), Data->GetRowNamesOf(TEXT("Drops")).Num()));
 
 	// 大世界
 	Check(World->GetMapName().Contains(TEXT("L_CombatGym")), FString::Printf(TEXT("大世界：地图 L_CombatGym（%s）"), *World->GetMapName()));
@@ -921,7 +921,15 @@ void UTrainS4TestSubsystem::Tick(float DeltaTime)
 			}
 		}
 		Check(NewEquipment == 2 && NewGem == 1 && (NewGlory == 22 || NewGlory == 24), FString::Printf(TEXT("宝箱：2 件随机套装装备按最高荣耀装等 20 生成 +2/+4（装备=%d 宝石=%d 装等=%d）"), NewEquipment, NewGem, NewGlory));
-		Check(ProcAfterChest == ProcBeforeChest + 1, FString::Printf(TEXT("宝箱：已处理奖励 +1（%d → %d）"), ProcBeforeChest, ProcAfterChest));
+		int32 ProcAfterChestNoWorldKill = 0;
+		for (const FString& Id : After.ProcessedRewardIds)
+		{
+			if (!Id.StartsWith(TEXT("WorldKill:")))
+			{
+				++ProcAfterChestNoWorldKill;
+			}
+		}
+		Check(ProcAfterChestNoWorldKill == ProcBeforeChest + 1, FString::Printf(TEXT("宝箱：已处理奖励 +1（%d → %d，不含 S6 大世界击杀事件）"), ProcBeforeChest, ProcAfterChestNoWorldKill));
 		Check(Session->GetBannerText().Contains(TEXT("荣耀装等")), FString::Printf(TEXT("宝箱：结果横幅可读（%s）"), *Session->GetBannerText()));
 		const int32 BagSnapshot = After.Bag.Num();
 		const int32 KeysSnapshot = After.DungeonKeys;

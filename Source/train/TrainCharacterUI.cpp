@@ -225,6 +225,60 @@ namespace
 		}
 		return Name;
 	}
+
+	// ---- S6 合成页辅助 ----
+	bool IsRecipeMaterialId(const FString& Id)
+	{
+		return Id == TEXT("SynthesisShard") || Id == TEXT("TrainingShard") || Id == TEXT("EssenceShard");
+	}
+
+	FString RecipeInputDisplayName(const UTrainGameData* Data, const FString& InputId)
+	{
+		return IsRecipeMaterialId(InputId) ? TrainGrowth::GetMaterialDisplayName(InputId) : TrainGrowth::GetGemDisplayName(Data, InputId);
+	}
+
+	int32 RecipeInputHeld(const FTrainProfileData& D, const FString& InputId)
+	{
+		if (IsRecipeMaterialId(InputId))
+		{
+			return D.Materials.FindRef(InputId);
+		}
+		int32 Count = 0;
+		for (const FTrainProfileItem& Item : D.Bag)
+		{
+			if (Item.IsKind(TEXT("Gem")) && Item.DefinitionId.Equals(InputId, ESearchCase::IgnoreCase))
+			{
+				++Count;
+			}
+		}
+		return Count;
+	}
+
+	/** 配方产物预览行（装备：显示名 + 荣耀装等 + 词条等级/词条值；宝石：显示名 + 属性）。 */
+	FString RecipePreviewText(const UTrainGameData* Data, const FTrainRecipeRow& Row)
+	{
+		const FString Name = Row.DisplayName.IsEmpty() ? Row.OutputId : Row.DisplayName;
+		if (Row.OutputKind == TEXT("Equipment"))
+		{
+			if (const FTrainEquipmentRow* EqRow = Data ? Data->FindEquipment(FName(*Row.OutputId)) : nullptr)
+			{
+				const float AffixValue = TrainGrowth::ComputeAffixValue(Data, Row.OutputId, Row.AffixLevel);
+				return FString::Printf(TEXT("%s · 荣耀装等 %d · 词条 Lv.%d %s +%s"),
+					*Name, Row.GloryLevel, Row.AffixLevel,
+					*TrainGrowth::GetAttributeDisplayName(Data, FName(*EqRow->AffixType)),
+					*TrainGrowth::FormatStat(EqRow->AffixType, AffixValue));
+			}
+			return FString::Printf(TEXT("%s · 荣耀装等 %d · 词条 Lv.%d"), *Name, Row.GloryLevel, Row.AffixLevel);
+		}
+		if (const FTrainGemRow* GemRow = Data ? Data->FindGem(FName(*Row.OutputId)) : nullptr)
+		{
+			return FString::Printf(TEXT("%s · %s +%s"),
+				*Name,
+				*TrainGrowth::GetAttributeDisplayName(Data, FName(*GemRow->AffixType)),
+				*TrainGrowth::FormatStat(GemRow->AffixType, GemRow->AffixValue));
+		}
+		return Name;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -332,6 +386,7 @@ bool STrainCharacterWidget::DismissTopModal()
 	Modal = EModal::None;
 	PendingSocketSlot = -1;
 	PendingDisassembleId.Reset();
+	PendingSynthesizeRecipeId.Reset();
 	Rebuild();
 	return true;
 }
@@ -402,6 +457,45 @@ bool STrainCharacterWidget::OpenDisassembleConfirm(const FString& InstanceId)
 	Modal = EModal::Disassemble;
 	Rebuild();
 	return Modal == EModal::Disassemble;
+}
+
+bool STrainCharacterWidget::OpenSynthesizeConfirm(const FString& RecipeId)
+{
+	UTrainProfileSubsystem* Profile = GetProfile();
+	const UTrainGameData* Data = GetData();
+	if (!Profile || !Data || !Profile->HasProfile() || RecipeId.IsEmpty() || IsReadOnly())
+	{
+		return false;
+	}
+	FString Reason;
+	if (!TrainGrowth::CanSynthesize(Profile->GetData(), Data, RecipeId, Reason))
+	{
+		ShowMessage(Reason.IsEmpty() ? FString(TEXT("当前无法合成")) : Reason);
+		Rebuild();
+		return false;
+	}
+	PendingSynthesizeRecipeId = RecipeId;
+	Modal = EModal::SynthesizeConfirm;
+	Rebuild();
+	return Modal == EModal::SynthesizeConfirm;
+}
+
+bool STrainCharacterWidget::ConfirmSynthesizeModal()
+{
+	if (Modal != EModal::SynthesizeConfirm || PendingSynthesizeRecipeId.IsEmpty())
+	{
+		return false;
+	}
+	const FString RecipeIdCopy = PendingSynthesizeRecipeId;
+	Modal = EModal::None;
+	PendingSynthesizeRecipeId.Reset();
+	if (BlockIfReadOnly())
+	{
+		Rebuild();
+		return false;
+	}
+	RunOp(TEXT("Synthesize"), 0, RecipeIdCopy);
+	return true;
 }
 
 bool STrainCharacterWidget::BlockIfReadOnly()
@@ -493,7 +587,8 @@ void STrainCharacterWidget::Rebuild()
 	case 1: Body = BuildSkillPage(); break;
 	case 2: Body = BuildEquipPage(); break;
 	case 3: Body = BuildRunePage(); break;
-	case 4: Body = BuildMailPage(); break;
+	case 4: Body = BuildSynthesizePage(); break;
+	case 5: Body = BuildMailPage(); break;
 	default: break;
 	}
 	MainBox->AddSlot().FillHeight(1.f).Padding(0, 0, 0, 0)
@@ -510,6 +605,10 @@ void STrainCharacterWidget::Rebuild()
 		else if (Modal == EModal::Disassemble)
 		{
 			ModalBox->SetContent(BuildDisassembleModal());
+		}
+		else if (Modal == EModal::SynthesizeConfirm)
+		{
+			ModalBox->SetContent(BuildSynthesizeModal());
 		}
 	}
 }
@@ -536,8 +635,8 @@ TSharedRef<SWidget> STrainCharacterWidget::BuildTopBar()
 		RoleName = Role->DisplayName.ToString();
 	}
 	const FString Summary = FString::Printf(TEXT("%s · %s · 当前荣耀装等 %d（历史最高 %d）"), *HeroName, *RoleName, CurrentGlory, HighestGlory);
-	const FString Resources = FString::Printf(TEXT("金币 %d · 精华 %d · 副本钥匙 %d · 背包 %d/%d"),
-		D.Currencies.Gold, D.Currencies.Essence, D.DungeonKeys, D.Bag.Num(), UTrainProfileSubsystem::MaxBagEntries);
+	const FString Resources = FString::Printf(TEXT("金币 %d · 精华 %d · 合成材料 %d · 副本钥匙 %d · 背包 %d/%d"),
+		D.Currencies.Gold, D.Currencies.Essence, D.Materials.FindRef(TEXT("SynthesisShard")), D.DungeonKeys, D.Bag.Num(), UTrainProfileSubsystem::MaxBagEntries);
 
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
@@ -567,7 +666,7 @@ TSharedRef<SWidget> STrainCharacterWidget::BuildTopBar()
 			[
 				CButton(FString::Printf(TEXT("邮件（%d）"), D.Mailbox.Num()), true, [this]()
 				{
-					ActiveTab = 4;
+					ActiveTab = 5;
 					Rebuild();
 					return FReply::Handled();
 				})
@@ -577,9 +676,9 @@ TSharedRef<SWidget> STrainCharacterWidget::BuildTopBar()
 
 TSharedRef<SWidget> STrainCharacterWidget::BuildTabBar()
 {
-	static const TCHAR* Labels[4] = { TEXT("A 属性"), TEXT("B 技能"), TEXT("C 装备"), TEXT("D 铭文") };
+	static const TCHAR* Labels[5] = { TEXT("A 属性"), TEXT("B 技能"), TEXT("C 装备"), TEXT("D 铭文"), TEXT("E 合成") };
 	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-	for (int32 i = 0; i < 4; ++i)
+	for (int32 i = 0; i < 5; ++i)
 	{
 		const bool bActive = ActiveTab == i;
 		Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)
@@ -598,11 +697,11 @@ TSharedRef<SWidget> STrainCharacterWidget::BuildTabBar()
 			]
 		];
 	}
-	if (ActiveTab == 4)
+	if (ActiveTab == 5)
 	{
 		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0, 0, 0)
 		[
-			CTextBlock(TEXT("邮件视图（F4 返回关闭）"), 9.f, CMuted)
+			CTextBlock(TEXT("邮件视图（返回角色可回到页签）"), 9.f, CMuted)
 		];
 	}
 	return Row;
@@ -2012,6 +2111,215 @@ TSharedRef<SWidget> STrainCharacterWidget::BuildRunePage()
 			+ SHorizontalBox::Slot().FillWidth(1.1f)
 			[
 				CCard(TEXT("所选铭文与属性变化预览"), Right)
+			]
+		];
+}
+
+// ---------------------------------------------------------------------------
+// E 合成页（S6）
+// ---------------------------------------------------------------------------
+
+TSharedRef<SWidget> STrainCharacterWidget::BuildSynthesizePage()
+{
+	UTrainProfileSubsystem* Profile = GetProfile();
+	const UTrainGameData* Data = GetData();
+	if (!Profile || !Data)
+	{
+		return SNullWidget::NullWidget;
+	}
+	const FTrainProfileData& D = Profile->GetData();
+	const bool bReadOnly = IsReadOnly();
+
+	TSharedRef<SVerticalBox> Cards = SNew(SVerticalBox);
+	const TArray<FName> RecipeIds = Data->GetRecipeIds();
+	if (RecipeIds.Num() == 0)
+	{
+		Cards->AddSlot().AutoHeight().Padding(0, 6.f)
+		[
+			CTextBlock(TEXT("暂无可用配方"), 11.f, CMuted)
+		];
+	}
+	for (const FName& RecipeName : RecipeIds)
+	{
+		const FString RecipeId = RecipeName.ToString();
+		const FTrainRecipeRow* Row = Data->FindRecipe(RecipeName);
+		if (!Row)
+		{
+			continue;
+		}
+		FString Reason;
+		const bool bCan = TrainGrowth::CanSynthesize(D, Data, RecipeId, Reason);
+		const bool bButtonEnabled = !bReadOnly && bCan;
+		const FString CardStatus = bReadOnly
+			? FString(TEXT("副本内不可更换装备、武器、铭文或升级技能/流脉"))
+			: (Reason.IsEmpty() ? FString(TEXT("可合成")) : Reason);
+
+		TSharedRef<SVerticalBox> CardBody = SNew(SVerticalBox);
+		CardBody->AddSlot().AutoHeight().Padding(0, 0, 0, 3)
+		[
+			CTextBlock(FString::Printf(TEXT("产物预览：%s"), *RecipePreviewText(Data, *Row)), 10.f, CText, true)
+		];
+
+		auto AddInputLine = [&CardBody, Data, &D](const FString& InputId, int32 Need)
+		{
+			if (InputId.IsEmpty() || Need <= 0)
+			{
+				return;
+			}
+			const int32 Held = RecipeInputHeld(D, InputId);
+			CardBody->AddSlot().AutoHeight().Padding(0, 0, 0, 2)
+			[
+				CTextBlock(FString::Printf(TEXT("消耗：%s %d/%d"), *RecipeInputDisplayName(Data, InputId), Held, Need), 10.f, CText)
+			];
+		};
+		AddInputLine(Row->Input1Id, Row->Input1Count);
+		AddInputLine(Row->Input2Id, Row->Input2Count);
+
+		CardBody->AddSlot().AutoHeight().Padding(0, 0, 0, 2)
+		[
+			CTextBlock(FString::Printf(TEXT("费用：金币 %d / 精华 %d"), Row->GoldCost, Row->EssenceCost), 10.f, CText)
+		];
+		if (!Row->Description.IsEmpty())
+		{
+			CardBody->AddSlot().AutoHeight().Padding(0, 0, 0, 2)
+			[
+				CTextBlock(Row->Description, 9.f, CMuted, true)
+			];
+		}
+		CardBody->AddSlot().AutoHeight().Padding(0, 4.f, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10.f, 0)
+			[
+				CButton(TEXT("合成"), bButtonEnabled, [this, RecipeId]()
+				{
+					if (BlockIfReadOnly()) { Rebuild(); return FReply::Handled(); }
+					PendingSynthesizeRecipeId = RecipeId;
+					Modal = EModal::SynthesizeConfirm;
+					Rebuild();
+					return FReply::Handled();
+				})
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				CTextBlock(CardStatus, 9.f, bButtonEnabled ? CGood : CMuted, true)
+			]
+		];
+
+		Cards->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+		[
+			SNew(SBorder)
+			.BorderImage(CCardBrush())
+			.Padding(FMargin(10.f, 8.f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+				[
+					CTextBlock(Row->DisplayName.IsEmpty() ? Row->OutputId : Row->DisplayName, 12.f, CNavy, false, true)
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					CardBody
+				]
+			]
+		];
+	}
+
+	return SNew(SScrollBox)
+		+ SScrollBox::Slot()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				CTextBlock(TEXT("E 合成"), 14.f, CNavy, false, true)
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				CCard(TEXT("配方列表（按 Recipes.csv 顺序）"), Cards)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6.f, 0, 0)
+			[
+				CTextBlock(TEXT("规则：合成消耗材料/宝石/金币/精华并产出一个新物品实例（装备进入背包不自动穿戴；宝石按 C 装备页规则镶嵌）；副本内只读不可合成。"), 9.f, CMuted, true)
+			]
+		];
+}
+
+TSharedRef<SWidget> STrainCharacterWidget::BuildSynthesizeModal()
+{
+	UTrainProfileSubsystem* Profile = GetProfile();
+	const UTrainGameData* Data = GetData();
+	if (!Profile || !Data)
+	{
+		return SNullWidget::NullWidget;
+	}
+	const FTrainProfileData& D = Profile->GetData();
+	const FTrainRecipeRow* Row = Data->FindRecipe(FName(*PendingSynthesizeRecipeId));
+	if (!Row)
+	{
+		return SNullWidget::NullWidget;
+	}
+	TArray<FString> Lines;
+	Lines.Add(FString::Printf(TEXT("产物：%s"), *RecipePreviewText(Data, *Row)));
+	auto AddConsume = [&Lines, Data, &D](const FString& InputId, int32 Need)
+	{
+		if (InputId.IsEmpty() || Need <= 0)
+		{
+			return;
+		}
+		const int32 Held = RecipeInputHeld(D, InputId);
+		Lines.Add(FString::Printf(TEXT("消耗：%s %d → %d"), *RecipeInputDisplayName(Data, InputId), Held, FMath::Max(0, Held - Need)));
+	};
+	AddConsume(Row->Input1Id, Row->Input1Count);
+	AddConsume(Row->Input2Id, Row->Input2Count);
+	Lines.Add(FString::Printf(TEXT("消耗：金币 %d → %d"), D.Currencies.Gold, D.Currencies.Gold - Row->GoldCost));
+	Lines.Add(FString::Printf(TEXT("消耗：精华 %d → %d"), D.Currencies.Essence, D.Currencies.Essence - Row->EssenceCost));
+	Lines.Add(TEXT("确认后本次操作只执行一次；取消不改变任何数据。"));
+	const FString Body = FString::Join(Lines, TEXT("\n"));
+
+	return SNew(SBorder)
+		.BorderImage(COverlayBrush())
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SBox)
+			.WidthOverride(620.f)
+			[
+				SNew(SBorder)
+				.BorderImage(CModalBrush())
+				.Padding(FMargin(22.f, 16.f))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
+					[
+						CTextBlock(TEXT("确认合成"), 14.f, CNavy, false, true)
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)
+					[
+						CTextBlock(Body, 11.f, CText, true)
+					]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)
+						[
+							CButton(TEXT("确认"), !IsReadOnly(), [this]()
+							{
+								ConfirmSynthesizeModal();
+								return FReply::Handled();
+							})
+						]
+						+ SHorizontalBox::Slot().AutoWidth()
+						[
+							CButton(TEXT("取消"), true, [this]()
+							{
+								Modal = EModal::None;
+								PendingSynthesizeRecipeId.Reset();
+								Rebuild();
+								return FReply::Handled();
+							})
+						]
+					]
+				]
 			]
 		];
 }

@@ -10,6 +10,7 @@ class ATrainPlayerState;
 class ATrainPlayerController;
 class ATrainAICompanion;
 class ATrainBaseHero;
+class ATrainBaseEnemy;
 
 /**
  * 游戏 GameMode（仅服务器）：指定默认 Pawn / PlayerController / GameState，
@@ -74,6 +75,16 @@ public:
 	bool ConfirmExitDungeon(ATrainPlayerController* HostPC);
 	/** 远程客户端开箱回报：服务器登记已开并广播结果（客户端档案由客户端本地生成与保存）。 */
 	void ConfirmChestOpenServer(ATrainPlayerController* PC, bool bSuccess, const FString& Message);
+
+	// ---- S6：大世界击杀掉落（全员各自独立结算） ----
+	/** 大世界三类小怪被真人玩家击杀：服务器为世界内每个真人玩家独立掷点，本机直接入档，客机经 RPC 本地入档。 */
+	void HandleWorldMobKilled(ATrainBaseEnemy* Mob, const FString& KillerProfileId);
+	/** 远程客户端回报本地掉落入档结果（服务器记录日志，便于诊断与联机测试）。 */
+	void ConfirmWorldKillRewardServer(ATrainPlayerController* PC, const FString& EventId, bool bSuccess, const FString& Message);
+	/** 测试/诊断：最近一次大世界击杀掉落的目标数量、本机结算数与发包数。 */
+	int32 GetLastWorldKillTargetCount() const { return LastWorldKillTargetCount; }
+	int32 GetLastWorldKillLocalApplied() const { return LastWorldKillLocalApplied; }
+	int32 GetLastWorldKillRemoteSent() const { return LastWorldKillRemoteSent; }
 	/** 副本内（含中途）发起退出/放弃：房主或单人立即确认弹出；成员发起退出请求提示房主。 */
 	void RequestExitOrAbandon(ATrainPlayerController* PC);
 	bool RequestAbandonDungeon(ATrainPlayerController* HostPC);
@@ -103,6 +114,12 @@ private:
 	TArray<FString> PendingRestoreCompanions;
 	TSet<FString> RestoredProfiles;
 	int32 RestoredPlayers = 0;
+
+	/** S6：每个小怪出生点的击杀序号（事件 ID 唯一性）与最近一次击杀掉落诊断计数。 */
+	TMap<FString, int32> WorldKillSeqBySpawn;
+	int32 LastWorldKillTargetCount = 0;
+	int32 LastWorldKillLocalApplied = 0;
+	int32 LastWorldKillRemoteSent = 0;
 
 	/** 副本波次状态：DungeonWaveIndex=当前波次(1..3)；WaitingSpawn 时 WaveToSpawn 倒计时 SpawnDelayRemaining 后刷新。 */
 	int32 DungeonWaveIndex = 0;

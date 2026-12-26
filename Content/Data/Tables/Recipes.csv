@@ -1,0 +1,5 @@
+RecipeId,DisplayName,OutputKind,OutputId,OutputCount,GloryLevel,AffixLevel,Input1Id,Input1Count,Input2Id,Input2Count,GoldCost,EssenceCost,Description
+Recipe_Equip_EmberHead,合成炽焰·头甲,Equipment,Ember_Head,1,10,2,SynthesisShard,3,TrainingShard,2,150,0,分解材料合成炽焰套装头甲
+Recipe_Equip_FrostBoots,合成霜誓·鞋子,Equipment,Frost_Boots,1,12,2,SynthesisShard,4,TrainingShard,3,180,10,分解材料合成霜誓套装鞋子
+Recipe_Gem_Frost,合成霜晶,Gem,Gem_Frost,1,0,0,SynthesisShard,2,Gem_Flame,2,100,0,炎晶与合成材料合成霜晶
+Recipe_Gem_Flame,合成炎晶,Gem,Gem_Flame,1,0,0,SynthesisShard,2,Gem_Frost,2,100,0,霜晶与合成材料合成炎晶

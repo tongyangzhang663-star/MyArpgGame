@@ -5,6 +5,7 @@
 #include "TrainPlayerState.h"
 #include "TrainProfile.h"
 #include "TrainGrowth.h"
+#include "TrainDrop.h"
 #include "TrainGameData.h"
 #include "TrainGameMode.h"
 #include "TrainBaseHero.h"
@@ -428,6 +429,41 @@ void ATrainPlayerController::ClientApplyChestReward_Implementation()
 	const bool bSuccess = TrainApplyChestRewardToLocalProfile(GetWorld(), DungeonId, Message);
 	ServerReportChestResult(bSuccess, Message);
 	UE_LOG(LogTemp, Display, TEXT("[TrainLoot] 客户端本地开箱：成功=%d 消息=%s"), bSuccess ? 1 : 0, *Message);
+}
+
+void ATrainPlayerController::ClientApplyWorldKillReward_Implementation(const FTrainWorldKillReward& Reward)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+	UTrainSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTrainSessionSubsystem>() : nullptr;
+	FString Message;
+	const bool bSuccess = TrainDrop::ApplyWorldKillRewardToLocalProfile(GetWorld(), Reward, Message);
+	if (bSuccess)
+	{
+		ReportGrowthSnapshot();
+		if (!Message.IsEmpty() && Session)
+		{
+			Session->SetLastGrowthOpMessage(Message);
+			Session->ShowBanner(Message, 4.5f);
+		}
+	}
+	else if (Session)
+	{
+		Session->ShowBanner(Message.IsEmpty() ? FString(TEXT("掉落结算失败")) : Message, 4.0f);
+	}
+	UE_LOG(LogTemp, Display, TEXT("[TrainDrop] 客户端应用：Profile=%s Enemy=%s 事件=%s 成功=%d 消息=%s"),
+		*Reward.ProfileId, *Reward.EnemyId, *Reward.EventId, bSuccess ? 1 : 0, *Message);
+	ServerReportWorldKillRewardResult(Reward.EventId, bSuccess, Message);
+}
+
+void ATrainPlayerController::ServerReportWorldKillRewardResult_Implementation(const FString& EventId, bool bSuccess, const FString& Message)
+{
+	if (ATrainGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ATrainGameMode>() : nullptr)
+	{
+		GM->ConfirmWorldKillRewardServer(this, EventId, bSuccess, Message);
+	}
 }
 
 void ATrainPlayerController::ClientShowConfirmModal_Implementation(const FString& Title, const FString& Message, const FString& Action)

@@ -185,6 +185,115 @@ namespace
 		return OutSlot >= 0 && OutSlot < TrainEquipmentSlotCount;
 	}
 
+	// ---- S6 合成辅助 ----
+	bool IsSynthesisMaterial(const FString& Id)
+	{
+		return Id == TEXT("SynthesisShard") || Id == TEXT("TrainingShard") || Id == TEXT("EssenceShard");
+	}
+
+	FString GetRecipeInputDisplayName(const UTrainGameData* Data, const FString& InputId)
+	{
+		if (IsSynthesisMaterial(InputId))
+		{
+			return TrainGrowth::GetMaterialDisplayName(InputId);
+		}
+		return TrainGrowth::GetGemDisplayName(Data, InputId);
+	}
+
+	bool IsRecipeInputValid(const UTrainGameData* Data, const FString& InputId)
+	{
+		if (IsSynthesisMaterial(InputId))
+		{
+			return true;
+		}
+		return Data && Data->FindGem(FName(*InputId)) != nullptr;
+	}
+
+	int32 CountRecipeInputHeld(const UTrainGameData* Data, const FTrainProfileData& D, const FString& InputId)
+	{
+		if (IsSynthesisMaterial(InputId))
+		{
+			return D.Materials.FindRef(InputId);
+		}
+		int32 Count = 0;
+		for (const FTrainProfileItem& Item : D.Bag)
+		{
+			if (Item.IsKind(TEXT("Gem")) && Item.DefinitionId.Equals(InputId, ESearchCase::IgnoreCase))
+			{
+				++Count;
+			}
+		}
+		return Count;
+	}
+
+	bool IsRecipeDataValid(const UTrainGameData* Data, const FTrainRecipeRow& Row)
+	{
+		if (!Data || Row.DisplayName.IsEmpty() || Row.OutputCount != 1)
+		{
+			return false;
+		}
+		if (Row.OutputKind == TEXT("Equipment"))
+		{
+			if (!Data->FindEquipment(FName(*Row.OutputId)) || Row.GloryLevel <= 0 || Row.AffixLevel < 1 || Row.AffixLevel > 3)
+			{
+				return false;
+			}
+		}
+		else if (Row.OutputKind == TEXT("Gem"))
+		{
+			if (!Data->FindGem(FName(*Row.OutputId)) || Row.GloryLevel != 0 || Row.AffixLevel != 0)
+			{
+				return false;
+			}
+		}
+		else
+		{
+			return false;
+		}
+		if (Row.GoldCost < 0 || Row.EssenceCost < 0)
+		{
+			return false;
+		}
+		if (Row.Input1Id.IsEmpty() || !IsRecipeInputValid(Data, Row.Input1Id) || Row.Input1Count <= 0)
+		{
+			return false;
+		}
+		if (Row.Input2Id.IsEmpty())
+		{
+			if (Row.Input2Count != 0)
+			{
+				return false;
+			}
+		}
+		else if (!IsRecipeInputValid(Data, Row.Input2Id) || Row.Input2Count <= 0)
+		{
+			return false;
+		}
+		return true;
+	}
+
+	/** 合并 Input1/Input2（含同 ID 合并）后的需求列表。 */
+	void GatherRecipeInputs(const FTrainRecipeRow& Row, TArray<TPair<FString, int32>>& OutInputs)
+	{
+		OutInputs.Reset();
+		if (!Row.Input1Id.IsEmpty() && Row.Input1Count > 0)
+		{
+			OutInputs.Add(TPair<FString, int32>(Row.Input1Id, Row.Input1Count));
+		}
+		if (!Row.Input2Id.IsEmpty() && Row.Input2Count > 0)
+		{
+			for (TPair<FString, int32>& Pair : OutInputs)
+			{
+				if (Pair.Key.Equals(Row.Input2Id, ESearchCase::IgnoreCase))
+				{
+					Pair.Value += Row.Input2Count;
+					return;
+				}
+			}
+			OutInputs.Add(TPair<FString, int32>(Row.Input2Id, Row.Input2Count));
+		}
+	}
+
 }
 
 namespace TrainGrowth
@@ -1522,12 +1631,180 @@ namespace TrainGrowth
 		return true;
 	}
 
+	bool CanSynthesize(const FTrainProfileData& InData, const UTrainGameData* GameData, const FString& RecipeId, FString& OutReason)
+	{
+		OutReason.Reset();
+		const FTrainRecipeRow* Row = GameData ? GameData->FindRecipe(FName(*RecipeId)) : nullptr;
+		if (!Row)
+		{
+			OutReason = TEXT("配方不存在");
+			return false;
+		}
+		if (!IsRecipeDataValid(GameData, *Row))
+		{
+			OutReason = TEXT("配方数据无效");
+			return false;
+		}
+		TArray<TPair<FString, int32>> Inputs;
+		GatherRecipeInputs(*Row, Inputs);
+		for (const TPair<FString, int32>& Input : Inputs)
+		{
+			const int32 Held = CountRecipeInputHeld(GameData, InData, Input.Key);
+			if (Held < Input.Value)
+			{
+				OutReason = FString::Printf(TEXT("材料不足：%s %d/%d"), *GetRecipeInputDisplayName(GameData, Input.Key), Held, Input.Value);
+				return false;
+			}
+		}
+		if (InData.Currencies.Gold < Row->GoldCost)
+		{
+			OutReason = FString::Printf(TEXT("金币不足（需要 %d，当前 %d）"), Row->GoldCost, InData.Currencies.Gold);
+			return false;
+		}
+		if (InData.Currencies.Essence < Row->EssenceCost)
+		{
+			OutReason = FString::Printf(TEXT("精华不足（需要 %d，当前 %d）"), Row->EssenceCost, InData.Currencies.Essence);
+			return false;
+		}
+		// 扣除宝石输入后仍需留有至少 1 个背包空位（产物入包后不超过 1000）
+		int32 RemainingBag = InData.Bag.Num();
+		for (const TPair<FString, int32>& Input : Inputs)
+		{
+			if (!IsSynthesisMaterial(Input.Key))
+			{
+				RemainingBag -= Input.Value;
+			}
+		}
+		if (RemainingBag >= UTrainProfileSubsystem::MaxBagEntries)
+		{
+			OutReason = TEXT("背包已满，无法合成");
+			return false;
+		}
+		return true;
+	}
+
+	bool Synthesize(UTrainProfileSubsystem* Profile, const FString& RecipeId, FString& OutMessage)
+	{
+		OutMessage.Reset();
+		UTrainGameData* Data = GetValidData(Profile);
+		if (!Profile || !Profile->HasProfile() || !Data)
+		{
+			OutMessage = TEXT("存档失败：数据表未加载或档案不可用");
+			return false;
+		}
+		FTrainProfileData& D = Profile->GetMutableData();
+		auto Fail = [&D, &OutMessage, &RecipeId](const FString& Msg)
+		{
+			OutMessage = Msg;
+			UE_LOG(LogTemp, Warning, TEXT("[TrainGrowth] 合成失败：Profile=%s Recipe=%s 原因=%s"), *D.ProfileId, *RecipeId, *OutMessage);
+			return false;
+		};
+		const FTrainRecipeRow* Row = Data->FindRecipe(FName(*RecipeId));
+		if (!Row)
+		{
+			return Fail(TEXT("配方不存在"));
+		}
+		if (!IsRecipeDataValid(Data, *Row))
+		{
+			return Fail(TEXT("配方数据无效"));
+		}
+		TArray<TPair<FString, int32>> Inputs;
+		GatherRecipeInputs(*Row, Inputs);
+		for (const TPair<FString, int32>& Input : Inputs)
+		{
+			const int32 Held = CountRecipeInputHeld(Data, D, Input.Key);
+			if (Held < Input.Value)
+			{
+				return Fail(FString::Printf(TEXT("材料不足：%s %d/%d"), *GetRecipeInputDisplayName(Data, Input.Key), Held, Input.Value));
+			}
+		}
+		if (D.Currencies.Gold < Row->GoldCost)
+		{
+			return Fail(FString::Printf(TEXT("金币不足（需要 %d，当前 %d）"), Row->GoldCost, D.Currencies.Gold));
+		}
+		if (D.Currencies.Essence < Row->EssenceCost)
+		{
+			return Fail(FString::Printf(TEXT("精华不足（需要 %d，当前 %d）"), Row->EssenceCost, D.Currencies.Essence));
+		}
+
+		const FTrainProfileData Backup = D;
+		// ⑤ 扣除输入（材料从 Materials 扣；宝石按背包实例顺序消耗）
+		for (const TPair<FString, int32>& Input : Inputs)
+		{
+			if (IsSynthesisMaterial(Input.Key))
+			{
+				D.Materials.FindOrAdd(Input.Key) -= Input.Value;
+			}
+			else
+			{
+				int32 ToRemove = Input.Value;
+				for (int32 i = 0; i < D.Bag.Num() && ToRemove > 0;)
+				{
+					if (D.Bag[i].IsKind(TEXT("Gem")) && D.Bag[i].DefinitionId.Equals(Input.Key, ESearchCase::IgnoreCase))
+					{
+						D.Bag.RemoveAt(i);
+						--ToRemove;
+					}
+					else
+					{
+						++i;
+					}
+				}
+			}
+		}
+		D.Currencies.Gold -= Row->GoldCost;
+		D.Currencies.Essence -= Row->EssenceCost;
+
+		// ⑥ 背包容量检查（扣除输入后）
+		if (D.Bag.Num() >= UTrainProfileSubsystem::MaxBagEntries)
+		{
+			D = Backup;
+			return Fail(TEXT("背包已满，无法合成"));
+		}
+
+		// ⑦ 生成输出
+		TArray<FString> UsedIds;
+		for (const FTrainProfileItem& Eq : D.Equipment) { if (!Eq.InstanceId.IsEmpty()) UsedIds.Add(Eq.InstanceId); }
+		for (const FTrainProfileItem& B : D.Bag) { if (!B.InstanceId.IsEmpty()) UsedIds.Add(B.InstanceId); }
+		for (const FTrainProfileMail& M : D.Mailbox) { for (const FTrainProfileItem& A : M.Attachments) { if (!A.InstanceId.IsEmpty()) UsedIds.Add(A.InstanceId); } }
+
+		FTrainProfileItem Product;
+		if (Row->OutputKind == TEXT("Equipment"))
+		{
+			Product = MakeEquipmentInstance(Data, Row->OutputId, Row->GloryLevel, UsedIds);
+			Product.AffixLevel = Row->AffixLevel;
+			Product.AffixValue = ComputeAffixValue(Data, Row->OutputId, Product.AffixLevel);
+			Product.Gem.Reset();
+		}
+		else
+		{
+			Product = MakeGemInstance(Data, Row->OutputId, UsedIds);
+		}
+		D.Bag.Add(Product);
+
+		// ⑧ 重算荣耀装等（背包物品不影响当前/历史）
+		RecomputeGlory(D);
+
+		// ⑨ 保存（失败自动回滚）
+		const FString ProductName = GetItemDisplayName(Data, Product);
+		OutMessage = FString::Printf(TEXT("已合成「%s」"), *ProductName);
+		if (!CommitOrRollback(Profile, Backup, OutMessage))
+		{
+			return false;
+		}
+		UE_LOG(LogTemp, Display, TEXT("[TrainGrowth] 合成：Profile=%s Recipe=%s → %s；背包 %d/%d"),
+			*D.ProfileId, *RecipeId, *ProductName, D.Bag.Num(), UTrainProfileSubsystem::MaxBagEntries);
+		LogSnapshot(D.ProfileId, BuildSnapshot(D, Data));
+		return true;
+	}
+
 	bool IsKnownGrowthOp(const FString& Op)
 	{
 		static const TSet<FString> Known = {
 			TEXT("UpgradeWeapon"), TEXT("UpgradeSkill"), TEXT("UpgradeFlow"), TEXT("SelectTalent"),
 			TEXT("UnequipItem"), TEXT("UnsocketGem"), TEXT("EquipItem"), TEXT("SocketGem"),
-			TEXT("DisassembleItem"), TEXT("UnequipRune"), TEXT("EquipRune"), TEXT("ClaimMail")
+			TEXT("DisassembleItem"), TEXT("UnequipRune"), TEXT("EquipRune"), TEXT("ClaimMail"),
+			TEXT("Synthesize")
 		};
 		return Known.Contains(Op);
 	}
@@ -1552,6 +1829,7 @@ namespace TrainGrowth
 		if (Op == TEXT("UnequipRune")) { return UnequipRune(Profile, SlotIndex, OutMessage); }
 		if (Op == TEXT("EquipRune")) { return EquipRune(Profile, SlotIndex, Arg, OutMessage); }
 		if (Op == TEXT("ClaimMail")) { return ClaimMail(Profile, Arg, OutMessage); }
+		if (Op == TEXT("Synthesize")) { return Synthesize(Profile, Arg, OutMessage); }
 		OutMessage = TEXT("未知养成操作");
 		return false;
 	}

@@ -63,7 +63,8 @@ for phrase in (
     "掉落奖励（背包已满）",
     "背包与邮件均已满，无法拾取掉落",
     "19 表 98 行",
-    "待用户确认事项",
+    "已确认口径与修订记录",
+    "世界内所有真人玩家",
     "demo-s6",
     "-TrainNoWorldMobs",
     "-TrainS6Unit",
@@ -76,7 +77,7 @@ assert len(h1) == 7, f"Unexpected chapter count: {len(h1)}"
 
 md_text = md_path.read_text(encoding="utf-8")
 assert VERSION in md_text, "Missing version in markdown"
-assert "v0.1（待用户确认）" in md_text, "Missing version label in markdown"
+assert "v0.1（已确认 · 全员掉落修订）" in md_text, "Missing version label in markdown"
 for name in images:
     assert f"assets/{name}" in md_text, f"Markdown must reference wireframe: {name}"
 

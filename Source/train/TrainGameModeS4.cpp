@@ -18,6 +18,7 @@
 #include "TrainDataAssets.h"
 #include "TrainProfile.h"
 #include "TrainGrowth.h"
+#include "TrainDrop.h"
 #include "TrainGameInstance.h"
 #include "TrainSession.h"
 #include "TrainAttributeSet.h"
@@ -1270,6 +1271,134 @@ void ATrainGameMode::ConfirmChestOpenServer(ATrainPlayerController* PC, bool bSu
 		GS->AddLog(Msg, DungeonWarnColor());
 	}
 	UE_LOG(LogTemp, Display, TEXT("[TrainLoot] 开箱回报：%s 成功=%d 消息=%s"), *PS->GetProfileId(), bSuccess ? 1 : 0, *Message);
+}
+
+// =====================================================================
+// S6：大世界击杀掉落（全员各自独立结算）
+// =====================================================================
+
+void ATrainGameMode::HandleWorldMobKilled(ATrainBaseEnemy* Mob, const FString& KillerProfileId)
+{
+	UWorld* World = GetWorld();
+	if (!HasAuthority() || !World || bDungeonWorld || !Mob || Mob->IsDungeonEnemy() || KillerProfileId.IsEmpty())
+	{
+		return;
+	}
+	ATrainGameState* GS = World->GetGameState<ATrainGameState>();
+	UTrainGameData* Data = UTrainGameData::Get(World);
+	if (!GS || !Data)
+	{
+		return;
+	}
+	Data->EnsureLoaded();
+	if (!Data->IsDataValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[TrainDrop] 掉落失败：Profile=%s Enemy=%s 事件=%s 原因=数据表校验失败"),
+			*KillerProfileId, *Mob->GetEnemyDefinitionId().ToString(), TEXT("N/A"));
+		return;
+	}
+	const FString EnemyId = Mob->GetEnemyDefinitionId().ToString();
+	const FTrainEnemyRow* EnemyRow = Data->FindEnemy(FName(*EnemyId));
+	if (!EnemyRow || !TrainDrop::IsWorldKillBehavior(EnemyRow->Behavior))
+	{
+		return;
+	}
+
+	const FString SpawnId = Mob->GetName();
+	int32& KillSeq = WorldKillSeqBySpawn.FindOrAdd(SpawnId);
+	++KillSeq;
+
+	// 世界内所有真人玩家（含击杀者、房主、在场客户端；不含 AI 队友/离线玩家）。
+	struct FTarget
+	{
+		ATrainPlayerController* PC = nullptr;
+		FString ProfileId;
+		int32 GloryHighest = 0;
+	};
+	TArray<FTarget> Targets;
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		ATrainPlayerController* PC = Cast<ATrainPlayerController>(It->Get());
+		if (!PC)
+		{
+			continue;
+		}
+		ATrainPlayerState* PS = PC->GetPlayerState<ATrainPlayerState>();
+		if (!PS || PS->GetProfileId().IsEmpty())
+		{
+			continue;
+		}
+		FTarget& Target = Targets.AddDefaulted_GetRef();
+		Target.PC = PC;
+		Target.ProfileId = PS->GetProfileId();
+		Target.GloryHighest = PS->HasGrowthSnapshot() ? PS->GetGrowthNetSnapshot().GloryHighest : 0;
+	}
+
+	int32 LocalApplied = 0;
+	int32 RemoteSent = 0;
+	for (const FTarget& Target : Targets)
+	{
+		const FString EventId = TrainDrop::MakeWorldKillEventId(Target.ProfileId, SpawnId, KillSeq);
+		FTrainWorldKillReward Reward;
+		FString RollError;
+		if (!TrainDrop::RollWorldKillReward(World, Target.ProfileId, Target.GloryHighest, EnemyId, EventId, Reward, RollError))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[TrainDrop] 掉落失败：Profile=%s Enemy=%s 事件=%s 原因=%s"),
+				*Target.ProfileId, *EnemyId, *EventId, *RollError);
+			continue;
+		}
+
+		ATrainPlayerController* PC = Target.PC;
+		if (PC->IsLocalController() || World->GetNetMode() != NM_ListenServer)
+		{
+			FString Message;
+			const bool bOk = TrainDrop::ApplyWorldKillRewardToLocalProfile(World, Reward, Message);
+			if (bOk)
+			{
+				++LocalApplied;
+				PC->ReportGrowthSnapshot();
+				if (!Message.IsEmpty())
+				{
+					if (UTrainSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTrainSessionSubsystem>() : nullptr)
+					{
+						Session->SetLastGrowthOpMessage(Message);
+						Session->ShowBanner(Message, 4.5f);
+					}
+				}
+				UE_LOG(LogTemp, Display, TEXT("[TrainDrop] 房主本地结算：Profile=%s Enemy=%s 事件=%s"), *Target.ProfileId, *EnemyId, *EventId);
+			}
+			else if (!Message.IsEmpty())
+			{
+				if (UTrainSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTrainSessionSubsystem>() : nullptr)
+				{
+					Session->ShowBanner(Message, 4.0f);
+				}
+				UE_LOG(LogTemp, Warning, TEXT("[TrainDrop] 掉落失败：Profile=%s Enemy=%s 事件=%s 原因=%s"), *Target.ProfileId, *EnemyId, *EventId, *Message);
+			}
+		}
+		else
+		{
+			PC->ClientApplyWorldKillReward(Reward);
+			++RemoteSent;
+		}
+	}
+
+	LastWorldKillTargetCount = Targets.Num();
+	LastWorldKillLocalApplied = LocalApplied;
+	LastWorldKillRemoteSent = RemoteSent;
+	UE_LOG(LogTemp, Display, TEXT("[TrainDrop] 击杀触发：Enemy=%s 击杀者=%s 事件序号=%d 目标=%d 本机结算=%d 发包=%d"),
+		*EnemyId, *KillerProfileId, KillSeq, Targets.Num(), LocalApplied, RemoteSent);
+}
+
+void ATrainGameMode::ConfirmWorldKillRewardServer(ATrainPlayerController* PC, const FString& EventId, bool bSuccess, const FString& Message)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	ATrainPlayerState* PS = PC ? PC->GetPlayerState<ATrainPlayerState>() : nullptr;
+	UE_LOG(LogTemp, Display, TEXT("[TrainDrop] 房主收到客户端应用回报：Profile=%s 事件=%s 成功=%d 消息=%s"),
+		PS ? *PS->GetProfileId() : TEXT(""), *EventId, bSuccess ? 1 : 0, *Message);
 }
 
 bool ATrainGameMode::ConfirmExitDungeon(ATrainPlayerController* HostPC)

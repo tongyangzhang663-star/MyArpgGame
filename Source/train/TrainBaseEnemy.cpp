@@ -9,6 +9,8 @@
 #include "TrainDataAssets.h"
 #include "TrainGameData.h"
 #include "TrainGameState.h"
+#include "TrainGameMode.h"
+#include "TrainEnemies.h"
 #include "TrainBaseHero.h"
 #include "TrainPlayerState.h"
 #include "Components/StaticMeshComponent.h"
@@ -237,6 +239,23 @@ void ATrainBaseEnemy::HandleDeath()
 	{
 		GS->AddLog(FString::Printf(TEXT("%s被击败"), *GetEnemyDisplayName().ToString()), FLinearColor(0.95f, 0.35f, 0.3f));
 	}
+
+	// S6：大世界三类小怪被真人玩家（英雄来源）击杀 → 通知 GameMode 给世界内所有真人玩家各结算一份奖励。
+	// AI / 非玩家来源（PendingKillProfileId 为空）与副本内敌人不触发。
+	if (HasAuthority() && !bDungeonEnemy && IsA(ATrainMob::StaticClass()) && !PendingKillProfileId.IsEmpty())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (ATrainGameMode* GM = World->GetAuthGameMode<ATrainGameMode>())
+			{
+				if (!GM->IsDungeonWorld())
+				{
+					GM->HandleWorldMobKilled(this, PendingKillProfileId);
+				}
+			}
+		}
+	}
+	PendingKillProfileId.Reset();
 }
 
 void ATrainBaseEnemy::Tick(float DeltaSeconds)
@@ -289,6 +308,7 @@ void ATrainBaseEnemy::ResetEnemy()
 	bWindingUp = false;
 	WindupRemaining = 0.f;
 	ResetRemaining = 0.f;
+	PendingKillProfileId.Reset();
 	OnEnemyReset();
 
 	if (ATrainGameState* GS = GetWorld() ? GetWorld()->GetGameState<ATrainGameState>() : nullptr)

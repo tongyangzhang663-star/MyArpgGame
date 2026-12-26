@@ -344,7 +344,8 @@ bool UTrainGameData::LoadAllFromDirectory(const FString& InDirectory)
 		S.RequiredColumns = { TEXT("SourceType"), TEXT("SourceId"), TEXT("ItemType"), TEXT("ItemId"), TEXT("MinCount"), TEXT("MaxCount"), TEXT("Weight"), TEXT("DropChance"), TEXT("Description") };
 		S.FloatColumns = { TEXT("Weight"), TEXT("DropChance") };
 		S.IntColumns = { TEXT("MinCount"), TEXT("MaxCount") };
-		S.RequiredRows = { TEXT("Chest_S4_Equip1"), TEXT("Chest_S4_Equip2"), TEXT("Chest_S4_Gem"), TEXT("Chest_S4_Gold"), TEXT("Chest_S4_Essence"), TEXT("Chest_S4_MatA"), TEXT("Chest_S4_MatB") };
+		S.RequiredRows = { TEXT("Chest_S4_Equip1"), TEXT("Chest_S4_Equip2"), TEXT("Chest_S4_Gem"), TEXT("Chest_S4_Gold"), TEXT("Chest_S4_Essence"), TEXT("Chest_S4_MatA"), TEXT("Chest_S4_MatB"),
+			TEXT("WorldKill_Melee_Gold"), TEXT("WorldKill_Melee_TrainingShard"), TEXT("WorldKill_Ranged_Gold"), TEXT("WorldKill_Ranged_EssenceShard"), TEXT("WorldKill_Ranged_Gem"), TEXT("WorldKill_Charge_Gold"), TEXT("WorldKill_Charge_TrainingShard"), TEXT("WorldKill_Charge_EssenceShard") };
 		Specs.Add(S);
 	}
 	{
@@ -409,6 +410,15 @@ bool UTrainGameData::LoadAllFromDirectory(const FString& InDirectory)
 		S.RequiredColumns = { TEXT("Value"), TEXT("Description") };
 		S.FloatColumns = { TEXT("Value") };
 		S.RequiredRows = { TEXT("DefenseCurveK"), TEXT("MaxCritRate"), TEXT("MaxCooldownReduction"), TEXT("MailboxCapacity"), TEXT("MailExpireDays") };
+		Specs.Add(S);
+	}
+	{
+		// S6 新增第 19 张表：合成配方。
+		FTableSpec S;
+		S.Name = TEXT("Recipes"); S.RowStruct = FTrainRecipeRow::StaticStruct(); S.bRequiredTable = true;
+		S.RequiredColumns = { TEXT("DisplayName"), TEXT("OutputKind"), TEXT("OutputId"), TEXT("OutputCount"), TEXT("GloryLevel"), TEXT("AffixLevel"), TEXT("Input1Id"), TEXT("Input1Count"), TEXT("Input2Id"), TEXT("Input2Count"), TEXT("GoldCost"), TEXT("EssenceCost"), TEXT("Description") };
+		S.IntColumns = { TEXT("OutputCount"), TEXT("GloryLevel"), TEXT("AffixLevel"), TEXT("Input1Count"), TEXT("Input2Count"), TEXT("GoldCost"), TEXT("EssenceCost") };
+		S.RequiredRows = { TEXT("Recipe_Equip_EmberHead"), TEXT("Recipe_Equip_FrostBoots"), TEXT("Recipe_Gem_Frost"), TEXT("Recipe_Gem_Flame") };
 		Specs.Add(S);
 	}
 
@@ -1052,10 +1062,11 @@ bool UTrainGameData::LoadAllFromDirectory(const FString& InDirectory)
 					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Drops 行 %s 的 Weight 必须大于 0"), *Id));
 				}
 				int64 MinCount = 0, MaxCount = 0;
-				if (!TryParseInteger(GetCellIn(Drops, Cells, TEXT("MinCount")), MinCount) ||
-					!TryParseInteger(GetCellIn(Drops, Cells, TEXT("MaxCount")), MaxCount) || MinCount > MaxCount)
+				const bool bMinParsed = TryParseInteger(GetCellIn(Drops, Cells, TEXT("MinCount")), MinCount);
+				const bool bMaxParsed = TryParseInteger(GetCellIn(Drops, Cells, TEXT("MaxCount")), MaxCount);
+				if (!bMinParsed || !bMaxParsed || MinCount < 1 || MinCount > MaxCount)
 				{
-					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Drops 行 %s 的 MinCount 不能大于 MaxCount"), *Id));
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Drops 行 %s 的 MinCount/MaxCount 非法（MinCount 必须 >= 1 且不能大于 MaxCount）"), *Id));
 				}
 				const FString SourceType = GetCellIn(Drops, Cells, TEXT("SourceType"));
 				const FString SourceId = GetCellIn(Drops, Cells, TEXT("SourceId"));
@@ -1707,6 +1718,176 @@ bool UTrainGameData::LoadAllFromDirectory(const FString& InDirectory)
 		}
 	}
 
+	// ===== S6 数据表校验 =====
+	{
+		auto RowExistsIn = [&RawTables](const TCHAR* TableName, const FString& Id) -> bool
+		{
+			const FLoadedRaw* T = RawTables.Find(TableName);
+			if (!T || Id.IsEmpty()) { return false; }
+			for (const TArray<FString>& Cells : T->Rows)
+			{
+				if (Cells.Num() > 0 && Cells[0].TrimStartAndEnd() == Id) { return true; }
+			}
+			return false;
+		};
+		auto GetCellIn = [&RawTables](const FLoadedRaw* T, const TArray<FString>& Cells, const TCHAR* Col) -> FString
+		{
+			if (!T) { return FString(); }
+			const int32* Idx = T->ColIndex.Find(Col);
+			return (Idx && Cells.IsValidIndex(*Idx)) ? Cells[*Idx].TrimStartAndEnd() : FString();
+		};
+		auto GetNumIn = [&GetCellIn](const FLoadedRaw* T, const TArray<FString>& Cells, const TCHAR* Col) -> double
+		{
+			double V = 0.0;
+			TryParseNumber(GetCellIn(T, Cells, Col), V);
+			return V;
+		};
+		auto FindCellIn = [&RawTables](const TCHAR* TableName, const FString& Id, const TCHAR* Col) -> FString
+		{
+			const FLoadedRaw* T = RawTables.Find(TableName);
+			if (!T || Id.IsEmpty()) { return FString(); }
+			const int32* Idx = T->ColIndex.Find(Col);
+			for (const TArray<FString>& Cells : T->Rows)
+			{
+				if (Cells.Num() > 0 && Cells[0].TrimStartAndEnd() == Id)
+				{
+					return (Idx && Cells.IsValidIndex(*Idx)) ? Cells[*Idx].TrimStartAndEnd() : FString();
+				}
+			}
+			return FString();
+		};
+
+		// Drops WorldKill 校验（SourceId 行为、ItemType/ItemId 合法性、来源类型）
+		if (FLoadedRaw* Drops = RawTables.Find(TEXT("Drops")))
+		{
+			for (const TArray<FString>& Cells : Drops->Rows)
+			{
+				if (Cells.Num() == 0) { continue; }
+				const FString Id = Cells[0].TrimStartAndEnd();
+				const FString SourceType = GetCellIn(Drops, Cells, TEXT("SourceType"));
+				const FString SourceId = GetCellIn(Drops, Cells, TEXT("SourceId"));
+				const FString ItemType = GetCellIn(Drops, Cells, TEXT("ItemType"));
+				const FString ItemId = GetCellIn(Drops, Cells, TEXT("ItemId"));
+				if (SourceType != TEXT("Chest") && SourceType != TEXT("WorldKill"))
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Drops 行 %s 的 SourceType 不受支持：%s"), *Id, *SourceType));
+					continue;
+				}
+				if (SourceType != TEXT("WorldKill")) { continue; }
+				const FString Behavior = FindCellIn(TEXT("Enemies"), SourceId, TEXT("Behavior"));
+				if (!RowExistsIn(TEXT("Enemies"), SourceId) || (Behavior != TEXT("Melee") && Behavior != TEXT("Ranged") && Behavior != TEXT("Charge")))
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Drops 行 %s 的 WorldKill SourceId 不存在或不支持掉落：%s"), *Id, *SourceId));
+				}
+				bool bItemOk = true;
+				if (ItemType == TEXT("Currency")) { bItemOk = (ItemId == TEXT("Gold") || ItemId == TEXT("Essence")); }
+				else if (ItemType == TEXT("Material")) { bItemOk = (ItemId == TEXT("SynthesisShard") || ItemId == TEXT("TrainingShard") || ItemId == TEXT("EssenceShard")); }
+				else if (ItemType == TEXT("Gem")) { bItemOk = (ItemId == TEXT("SetGem")) || RowExistsIn(TEXT("Gems"), ItemId); }
+				else if (ItemType == TEXT("Equipment")) { bItemOk = (ItemId == TEXT("SetEquip")) || RowExistsIn(TEXT("Equipment"), ItemId); }
+				else { bItemOk = false; }
+				if (!bItemOk)
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Drops 行 %s 的 WorldKill ItemType/ItemId 非法：%s/%s"), *Id, *ItemType, *ItemId));
+				}
+			}
+		}
+
+		// Recipes 校验
+		if (FLoadedRaw* Recipes = RawTables.Find(TEXT("Recipes")))
+		{
+			for (const TCHAR* Req : { TEXT("Recipe_Equip_EmberHead"), TEXT("Recipe_Equip_FrostBoots"), TEXT("Recipe_Gem_Frost"), TEXT("Recipe_Gem_Flame") })
+			{
+				const FString ReqId(Req);
+				if (!RowExistsIn(TEXT("Recipes"), ReqId))
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 缺少必需行 %s"), *ReqId));
+				}
+			}
+			for (const TArray<FString>& Cells : Recipes->Rows)
+			{
+				if (Cells.Num() == 0) { continue; }
+				const FString Id = Cells[0].TrimStartAndEnd();
+				const FString DisplayName = GetCellIn(Recipes, Cells, TEXT("DisplayName"));
+				const FString OutputKind = GetCellIn(Recipes, Cells, TEXT("OutputKind"));
+				const FString OutputId = GetCellIn(Recipes, Cells, TEXT("OutputId"));
+				const double OutputCount = GetNumIn(Recipes, Cells, TEXT("OutputCount"));
+				const double GloryLevel = GetNumIn(Recipes, Cells, TEXT("GloryLevel"));
+				const double AffixLevel = GetNumIn(Recipes, Cells, TEXT("AffixLevel"));
+				const FString Input1Id = GetCellIn(Recipes, Cells, TEXT("Input1Id"));
+				const double Input1Count = GetNumIn(Recipes, Cells, TEXT("Input1Count"));
+				const FString Input2Id = GetCellIn(Recipes, Cells, TEXT("Input2Id"));
+				const double Input2Count = GetNumIn(Recipes, Cells, TEXT("Input2Count"));
+				const double GoldCost = GetNumIn(Recipes, Cells, TEXT("GoldCost"));
+				const double EssenceCost = GetNumIn(Recipes, Cells, TEXT("EssenceCost"));
+				if (DisplayName.IsEmpty())
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 DisplayName 不能为空"), *Id));
+				}
+				if (OutputKind != TEXT("Equipment") && OutputKind != TEXT("Gem"))
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 OutputKind 必须为 Equipment 或 Gem（实际 %s）"), *Id, *OutputKind));
+				}
+				else if (OutputKind == TEXT("Equipment"))
+				{
+					if (!RowExistsIn(TEXT("Equipment"), OutputId))
+					{
+						LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 OutputId 引用了不存在的装备 %s"), *Id, *OutputId));
+					}
+					if (GloryLevel <= 0.0 || AffixLevel < 1.0 || AffixLevel > 3.0)
+					{
+						LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的装备配方 GloryLevel 必须 > 0 且 AffixLevel 必须为 1..3"), *Id));
+					}
+				}
+				else if (OutputKind == TEXT("Gem"))
+				{
+					if (!RowExistsIn(TEXT("Gems"), OutputId))
+					{
+						LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 OutputId 引用了不存在的宝石 %s"), *Id, *OutputId));
+					}
+					if (GloryLevel != 0.0 || AffixLevel != 0.0)
+					{
+						LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的宝石配方 GloryLevel 必须为 0 且 AffixLevel 必须为 0"), *Id));
+					}
+				}
+				if (OutputCount != 1.0)
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 OutputCount 必须为 1"), *Id));
+				}
+				auto IsValidInputId = [&](const FString& InputId) -> bool
+				{
+					return InputId == TEXT("SynthesisShard") || InputId == TEXT("TrainingShard") || InputId == TEXT("EssenceShard") || RowExistsIn(TEXT("Gems"), InputId);
+				};
+				if (!IsValidInputId(Input1Id))
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 Input1Id 必须为材料或宝石（实际 %s）"), *Id, *Input1Id));
+				}
+				if (Input1Count <= 0.0)
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 Input1Count 必须大于 0"), *Id));
+				}
+				if (!Input2Id.IsEmpty())
+				{
+					if (!IsValidInputId(Input2Id))
+					{
+						LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 Input2Id 必须为材料或宝石（实际 %s）"), *Id, *Input2Id));
+					}
+					if (Input2Count <= 0.0)
+					{
+						LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 Input2Count 必须大于 0"), *Id));
+					}
+				}
+				else if (Input2Count != 0.0)
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 Input2Id 为空时 Input2Count 必须为 0"), *Id));
+				}
+				if (GoldCost < 0.0 || EssenceCost < 0.0)
+				{
+					LoadErrors.Add(FString::Printf(TEXT("数据表校验失败：Recipes 行 %s 的 GoldCost/EssenceCost 不能为负"), *Id));
+				}
+			}
+		}
+	}
+
 	if (LoadErrors.Num() > 0)
 	{
 		for (const FString& Err : LoadErrors)
@@ -2078,6 +2259,7 @@ TArray<FName> UTrainGameData::GetRowNamesOf(const FString& TableName) const
 	return Out;
 }
 
+TArray<FName> UTrainGameData::GetRecipeIds() const { return GetRowNamesOf(TEXT("Recipes")); }
 TArray<FName> UTrainGameData::GetEquipmentIds() const { return GetRowNamesOf(TEXT("Equipment")); }
 TArray<FName> UTrainGameData::GetGemIds() const { return GetRowNamesOf(TEXT("Gems")); }
 TArray<FName> UTrainGameData::GetRuneIds() const { return GetRowNamesOf(TEXT("Runes")); }

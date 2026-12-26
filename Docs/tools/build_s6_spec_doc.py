@@ -21,7 +21,7 @@ spec.loader.exec_module(req)
 
 BODY = TOOLS / "s6_spec_body.md"
 BASE = "S6_大世界掉落与合成_内容与界面规格_v0.1"
-VERSION_LABEL = "v0.1（待用户确认）"
+VERSION_LABEL = "v0.1（已确认 · 全员掉落修订）"
 
 
 def add_headers_footers(doc: Document):
@@ -33,7 +33,7 @@ def add_headers_footers(doc: Document):
     hp.paragraph_format.tab_stops.add_tab_stop(Cm(17.0), WD_TAB_ALIGNMENT.RIGHT)
     r = hp.add_run("大世界掉落与合成  ·  内容与界面规格")
     req.set_run_font(r, size=8.5, color=req.LIGHT_GRAY)
-    r = hp.add_run("\t\tv0.1 · 待用户确认")
+    r = hp.add_run("\t\tv0.1 · 已确认（全员掉落修订）")
     req.set_run_font(r, size=8.5, color=req.LIGHT_GRAY)
     req.paragraph_border(hp, side="bottom", color="D9E2EC", size=4, space=4)
 
@@ -75,7 +75,7 @@ def build_cover(doc: Document):
     rows = [
         ("文档版本", VERSION_LABEL),
         ("日期", "2026-12-26"),
-        ("用途", "S6 开工规格与界面线框（D-14：用户确认后实现）"),
+        ("用途", "S6 开工规格与界面线框（D-14：已确认并按全员掉落修订）"),
         ("范围", "S6（M3 成长与掉落·第二切片）：大世界击杀掉落与自动拾取 · 溢出邮件/回滚 · 装备/宝石合成 P1 · 角色界面 E 合成页签"),
         ("归属", "个人求职作品 · 内部资料"),
     ]
@@ -119,7 +119,7 @@ def build_cover(doc: Document):
     p.paragraph_format.left_indent = Cm(0.3)
     req.add_inline(
         p,
-        "说明：本规格按 D-14 在编码前给出 M3 剩余项 S6（大世界击杀掉落与自动拾取、掉落经济、装备/宝石合成 P1）的内容口径与界面线框。S6 在 S1–S5 已确认行为与数值基础上落地：3 类大世界小怪按 Drops.csv 新增 WorldKill 行自动拾取与 HUD 提示、背包满溢出邮件与满邮箱/存档失败整次回滚、新增 Recipes.csv（4 条配方）与角色界面第 5 页签 E 合成（二次确认弹窗）、联机房主权威掷掉落与客户端本地入档/幂等、数据表 19 表 98 行。S6 不升档案版本、不新增按键（角色界面 B 打开、F4 关闭，不绑定 Esc）。第 7 节列出 8 项待用户确认事项（含建议默认）；用户确认前不编码。",
+        "说明：本规格按 D-14 在编码前给出 M3 剩余项 S6（大世界击杀掉落与自动拾取、掉落经济、装备/宝石合成 P1）的内容口径与界面线框。S6 在 S1–S5 已确认行为与数值基础上落地：3 类大世界小怪按 Drops.csv 新增 WorldKill 行为世界内所有真人玩家各掷一份奖励并自动入档与 HUD 提示、背包满溢出邮件与满邮箱/存档失败整次回滚、新增 Recipes.csv（4 条配方）与角色界面第 5 页签 E 合成（二次确认弹窗）、联机房主权威为每名真人玩家掷掉落并各自本地入档/幂等、数据表 19 表 98 行。S6 不升档案版本、不新增按键（角色界面 B 打开、F4 关闭，不绑定 Esc）。第 7 节记录 8 项已确认口径（第 2 项按用户要求修订为全员掉落）。",
         size=9,
         color=req.GRAY,
     )
@@ -131,9 +131,9 @@ def main():
     md_out = [
         "# 大世界掉落与合成内容与界面规格",
         "",
-        "> 版本 v0.1（待用户确认） · 2026-12-26 · S6 大世界掉落与合成验证切片（大世界击杀掉落与自动拾取 · 掉落溢出邮件与回滚 · 装备/宝石合成 P1 · 角色界面 E 合成页签） · 配套主文档 v0.4 / 架构方案 v0.2 / S1 规格 v0.2 / S2 规格 v0.1 / S3 规格 v0.2 / S4 规格 v0.2 / S5 规格 v0.1",
+        "> 版本 v0.1（已确认 · 全员掉落修订） · 2026-12-26 · S6 大世界掉落与合成验证切片（大世界击杀掉落与自动拾取 · 掉落溢出邮件与回滚 · 装备/宝石合成 P1 · 角色界面 E 合成页签） · 配套主文档 v0.4 / 架构方案 v0.2 / S1 规格 v0.2 / S2 规格 v0.1 / S3 规格 v0.2 / S4 规格 v0.2 / S5 规格 v0.1",
         "",
-        "> 本规格按 D-14 先规格与线框、用户确认后实现；S6 是主文档 v0.4 第 7 章 M3「成长与掉落」的第二个验证切片（M3-B）；第 7 节列出待用户确认事项，确认后以 v0.2 作为实现与验收依据。",
+        "> 本规格按 D-14 先规格与线框编写并经用户确认；S6 是主文档 v0.4 第 7 章 M3「成长与掉落」的第二个验证切片（M3-B）；第 2 项按用户 2026-12-26 要求修订为“大世界小怪被真人玩家击杀时世界内所有真人玩家均获得奖励”，第 7 节记录已确认口径。",
         "",
         md_text,
     ]
@@ -153,10 +153,10 @@ def main():
     req.build_styles(doc)
     core = doc.core_properties
     core.title = "大世界掉落与合成内容与界面规格"
-    core.subject = "四人联机共斗 ARPG 求职 Demo 的 S6 大世界掉落与合成验证切片规格（待用户确认）"
+    core.subject = "四人联机共斗 ARPG 求职 Demo 的 S6 大世界掉落与合成验证切片规格（已确认 · 全员掉落修订）"
     core.author = "个人求职作品"
     core.keywords = "ARPG, S6, M3, 大世界掉落, 自动拾取, Drops, Recipes, 合成, 装备合成, 宝石合成, 合成材料, 溢出邮件, 联机权威, 角色界面, 合成页签, 界面线框"
-    core.comments = "S6 规格 v0.1，待用户确认"
+    core.comments = "S6 规格 v0.1，已确认；大世界全员掉落修订"
 
     add_headers_footers(doc)
     build_cover(doc)
